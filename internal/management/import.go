@@ -41,14 +41,15 @@ type Source struct {
 }
 type Preview struct {
 	Metadata
-	File         reader.File `json:"file"`
-	Words        int64       `json:"words"`
-	ChapterCount int         `json:"chapterCount"`
-	Chapters     []Chapter   `json:"chapters"`
-	Warnings     []string    `json:"warnings"`
-	BookID       int64       `json:"bookId"`
-	BookVersion  int64       `json:"bookVersion"`
-	Source       *Source     `json:"source,omitempty"`
+	File         reader.File  `json:"file"`
+	Words        int64        `json:"words"`
+	ChapterCount int          `json:"chapterCount"`
+	Chapters     []Chapter    `json:"chapters"`
+	Warnings     []string     `json:"warnings"`
+	BookID       int64        `json:"bookId"`
+	BookVersion  int64        `json:"bookVersion"`
+	Source       *Source      `json:"source,omitempty"`
+	Cover        *ImportCover `json:"cover,omitempty"`
 }
 
 var heading = regexp.MustCompile(`^(第[零〇一二三四五六七八九十百千万两0-9]+[章回节卷部集]|[Cc][Hh][Aa][Pp][Tt][Ee][Rr]\s+[0-9]+|序章|楔子|序言|引子|尾声|后记)(\s|[：:、.．]|$|\p{Han})`)
@@ -194,6 +195,11 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 	if err != nil || sum != p.File.SHA256 {
 		return p, ErrConflict
 	}
+	if p.Cover != nil {
+		if err := m.checkImportCover(p.Cover); err != nil {
+			return p, err
+		}
+	}
 	tx, err := m.DB.Write.BeginTx(ctx, nil)
 	if err != nil {
 		return p, err
@@ -246,6 +252,11 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 	if p.Source != nil {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO book_sources(book_id,source,source_id,source_url,complete,rule_version,collected_at) VALUES(?,?,?,?,?,?,?)`, p.BookID, p.Source.Name, p.Source.ID, p.Source.URL, p.Source.Complete, p.Source.RuleVersion, p.Source.CollectedAt); err != nil {
 			return p, ErrConflict
+		}
+	}
+	if p.Cover != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO cover_assets VALUES(?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET path=excluded.path,source_url=excluded.source_url,updated_at=excluded.updated_at`, p.BookID, p.Cover.Path, "upload:sha256:"+p.Cover.SHA256, now); err != nil {
+			return p, err
 		}
 	}
 	// Publication and its receipt are atomic: a crash cannot publish twice.

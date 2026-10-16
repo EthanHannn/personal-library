@@ -70,18 +70,23 @@ func (c Config) Wrap(next http.Handler) http.Handler {
 			Error(w, 403, "forbidden", "无权访问")
 			return
 		}
+		upload := r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads"
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != c.Origin {
 				Error(w, 403, "invalid_origin", "请求来源不受信任")
 				return
 			}
 			media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if err != nil || media != "application/json" {
-				Error(w, 415, "invalid_media_type", "仅接受 JSON 请求")
+			if err != nil || (upload && media != "multipart/form-data") || (!upload && media != "application/json") {
+				Error(w, 415, "invalid_media_type", "请求内容类型不受支持")
 				return
 			}
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
+		limit := int64(1024 * 1024)
+		if upload {
+			limit = 523 << 20 // 512 MiB TXT + 6 MiB image + 4 MiB metadata + framing.
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

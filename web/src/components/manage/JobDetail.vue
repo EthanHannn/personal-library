@@ -32,6 +32,9 @@ async function act(name: string) { if (await action.run(`/api/v1/manage/jobs/${e
     </template>
     <template v-if="data.result.file">
       <h3>{{ data.result.title }} <span class="muted">{{ data.result.author }}</span></h3>
+      <img v-if="data.result.cover" class="import-cover" :src="`/api/v1/manage/jobs/${encodeURIComponent(data.id)}/cover`" :alt="`${data.result.title} 封面`">
+      <p v-if="data.result.cover && data.status === 'review'" class="muted">已附封面，确认后与正文一同入库。</p>
+      <p v-if="data.result.intro">{{ data.result.intro }}</p>
       <p v-if="data.result.source && typeof data.result.source !== 'string'" class="muted">来源：{{ data.result.source.label || data.result.source.name }}<span v-if="data.result.source.ruleVersion"> · 规则 v{{ data.result.source.ruleVersion }}</span> · 已采集 {{ data.result.source.downloaded }} / {{ data.result.source.total }} 章<span v-if="data.result.source.workStatus"> · 来源标注：{{ data.result.source.workStatus }}</span></p>
       <p class="muted">{{ data.result.chapterCount }} 章 · 约 {{ data.result.words?.toLocaleString() }} 字 · {{ data.result.file.encoding }} · {{ (data.result.file.size / 1024).toFixed(1) }} KiB</p>
       <ul v-if="data.result.warnings?.length" class="preview-warnings"><li v-for="warning in data.result.warnings" :key="warning">{{ warning }}</li></ul>
@@ -52,5 +55,6 @@ async function act(name: string) { if (await action.run(`/api/v1/manage/jobs/${e
 </template>
 
 <style scoped>
+.import-cover { width: 120px; max-height: 180px; object-fit: contain; border-radius: 6px; }
 .job-detail { margin: 24px 0; padding: 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); overflow-wrap: anywhere; }.job-detail h2 { font-size: 24px; }.job-detail h3 { font: 700 24px/1.6 var(--serif); }.job-detail h3 span { font: 14px var(--sans); }.job-detail li,.job-detail p { line-height: 1.9; }.job-detail ol,.job-detail ul { padding-left: 24px; }.preview-warnings { color: var(--ochre); }.job-detail .manage-actions { margin-top: 20px; }@media(max-width:450px) { .job-detail { padding: 18px; } }
 </style>

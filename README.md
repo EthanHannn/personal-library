@@ -40,6 +40,12 @@ go run ./cmd/library serve --db .local/m1/library.db --novels .local/m0/novels -
 
 当前 schema 为 v5，升级前先备份业务库并显式执行 `library migrate --db <数据库>`。`/profile` 汇总个人记录和本机阅读设置；`/manage` 提供书目审核/修正、TXT 预览与确认、目录检查、多书源搜索与公开章节采集、单本及批量封面补全。导入只新增作品或补充缺失正文，不覆盖已有正文；来源评分与个人关系保留。规则推荐只使用已有作者/分类等元数据，候选不足时不展示。
 
+管理页“导入 TXT”支持从本机选择 TXT 和可选封面，也保留服务器相对路径方式。文件上传只生成预览，确认时才在同一事务中发布正文、来源和封面；取消或重复提交不会创建第二份作品。TXT 支持 UTF-8 / GB18030（兼容 GBK），上限 512 MiB；封面支持 JPEG/PNG/WebP/GIF，上限 6 MiB，解码后保存为 JPEG 缩略图。EPUB 暂不导入，已有可读正文仍不支持覆盖/自动追加。
+
+`POST /api/v1/manage/uploads` 接收 multipart 的 `metadata` JSON、`txt` 文件及可选 `cover` 文件。metadata 包含书目、encoding、可选 bookId、textSha256/coverSha256；可选 chapters 使用 `{idx,title,start,end}` 的连续原文件字节偏移并必须绑定 TXT 散列。novel-forge 还提供 source 完整性信息，部分正文保留提示。返回标准 import 任务，沿用 `/api/v1/manage/jobs/{id}` 和 `/{id}/confirm`；`GET /api/v1/manage/jobs/{id}/cover` 提供认证封面预览。上传文件使用不可变内容标识，重传返回原任务/回执，确认前再次核对文件。
+
+上传专用请求允许最多 30 分钟，普通 API 仍保持 5 秒预算。公开部署还需使用 personal-portal 的专用认证上传路由，单独设置 523 MiB 总请求上限并关闭请求缓冲；其他路由沿用原上限。2026-10-16 该功能先在本地实现、验证，尚未发布生产，不需要 schema 迁移。
+
 `--covers` 和 `--collected` 默认分别为数据库同级的 `covers/`、`collected/`，随可写数据目录持久化。旧封面复制到新封面根目录，保留 `real/` 等子目录。采集内容通过保留路径前缀 `_collected/` 读取，原小说根目录不能占用该名称。单 worker 顺序处理持久任务，可取消、重试及恢复；默认网络请求间隔为 5 秒，自定义书源可配置 1–60 秒，验证页和 403/429 会触发 6 小时来源冷却。起点付费章不采集，部分正文会明确标记；浏览器采集工具生成的 TXT 可经同一导入流程处理。取消任务保留暂存文件，暂不自动清理。
 
 Vue 3 + TypeScript + Vite + Vue Router 静态构建支持 `/` 首页、`/library`、`/category/:tag`、`/author/:name`、`/bookshelf`、`/book/:id`、`/read/:id?c=N`。分类/作者名称按一个 URL 段编码，可包含中文及特殊字符。首页包含精选轮播、最近阅读、高分和最近入库；精选从最多 30 部高分且有正文的仙草票候选中随机取 5 部，轮播由读者手动切换。馆藏统计覆盖全部已审核书目，高分栏目只是一种浏览预设，低分或无正文书目仍可收藏。

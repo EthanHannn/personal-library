@@ -11,7 +11,7 @@ export interface Job {
   result: Partial<Metadata> & {
     file?: { path: string; encoding: string; size: number }
     words?: number; chapterCount?: number; chapters?: { idx: number; title: string }[]
-    warnings?: string[]; bookId?: number
+    warnings?: string[]; bookId?: number; cover?: { path: string; sha256: string }
     downloaded?: number; planned?: number
     source?: { name: string; label?: string; ruleVersion?: number; workStatus?: string; complete: boolean; total: number; downloaded: number; skippedPaid: number } | string
     searchCandidates?: SearchCandidate[]; searchSources?: SearchSourceResult[]; sourceCheck?: SourceCheck

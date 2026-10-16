@@ -14,12 +14,50 @@ it('creates a preview without publishing and preserves metadata while filling mi
   const fetch = vi.fn(async () => response(job, 202)); vi.stubGlobal('fetch', fetch)
   const wrapper = mount(ImportForm, { props: { bookId: 42, initialTitle: '测试书', initialAuthor: '作者', metadata: { title: '测试书', author: '作者', tag1: '玄幻', tag2: '东方', intro: '已有简介' } } })
   try {
+    await wrapper.get('select').setValue('path')
     await wrapper.get('input[placeholder]').setValue('新书/test.txt')
     await wrapper.get('form').trigger('submit')
     await vi.waitFor(() => expect(wrapper.emitted('created')).toHaveLength(1))
     const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
     expect(body).toMatchObject({ kind: 'import', input: { bookId: 42, title: '测试书', tag1: '玄幻', intro: '已有简介', path: '新书/test.txt' } })
     expect(fetch).toHaveBeenCalledTimes(1)
+  } finally { wrapper.unmount() }
+})
+
+it('uploads the chosen TXT and cover for preview without confirming publication', async () => {
+  const fetch = vi.fn(async () => response({ ...job, status: 'queued' }, 202)); vi.stubGlobal('fetch', fetch)
+  const wrapper = mount(ImportForm, { props: { initialTitle: '上传书', initialAuthor: '作者' } })
+  try {
+    const inputs = wrapper.findAll('input[type="file"]')
+    const txt = new File(['第一章\n正文'], '小说.txt', { type: 'text/plain' })
+    const cover = new File(['test-image'], '封面.png', { type: 'image/png' })
+    Object.defineProperty(inputs[0]!.element, 'files', { value: [txt], configurable: true })
+    Object.defineProperty(inputs[1]!.element, 'files', { value: [cover], configurable: true })
+    await inputs[0]!.trigger('change'); await inputs[1]!.trigger('change')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(wrapper.emitted('created')).toHaveLength(1)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [path, options] = fetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(path).toBe('/api/v1/manage/uploads')
+    const data = options.body as FormData
+    expect(JSON.parse(data.get('metadata') as string)).toMatchObject({ title: '上传书', author: '作者', encoding: 'utf-8' })
+    expect((data.get('txt') as File).name).toBe('小说.txt')
+    expect((data.get('cover') as File).name).toBe('封面.png')
+    expect(options.headers).toBeUndefined()
+  } finally { wrapper.unmount() }
+})
+
+it('keeps an oversized TXT local and makes no upload request', async () => {
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
+  const wrapper = mount(ImportForm, { props: { initialTitle: '书' } })
+  try {
+    const input = wrapper.get('input[type="file"]')
+    const txt = new File(['a'], 'large.txt')
+    Object.defineProperty(txt, 'size', { value: 513 * 1024 * 1024 })
+    Object.defineProperty(input.element, 'files', { value: [txt] })
+    await input.trigger('change'); await wrapper.get('form').trigger('submit')
+    expect(wrapper.get('[role="alert"]').text()).toContain('512 MiB')
+    expect(fetch).not.toHaveBeenCalled()
   } finally { wrapper.unmount() }
 })
 

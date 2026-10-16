@@ -148,6 +148,10 @@ func (m *Manager) cover(ctx context.Context, j Job) (any, error) {
 		f.Close()
 		return map[string]any{"bookId": j.Input.BookID, "preserved": true}, nil
 	}
+	var observed sql.NullString
+	if err := m.DB.Read.QueryRowContext(ctx, `SELECT (SELECT path FROM cover_assets WHERE book_id=?)`, j.Input.BookID).Scan(&observed); err != nil {
+		return nil, err
+	}
 	var b Metadata
 	if err := m.DB.Read.QueryRowContext(ctx, `SELECT title,author FROM books WHERE id=?`, j.Input.BookID).Scan(&b.Title, &b.Author); err != nil {
 		return nil, err
@@ -211,6 +215,13 @@ func (m *Manager) cover(ctx context.Context, j Job) (any, error) {
 			return nil, err
 		}
 		if title != b.Title || author != b.Author {
+			return nil, ErrConflict
+		}
+		var current sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT path FROM cover_assets WHERE book_id=?)`, j.Input.BookID).Scan(&current); err != nil {
+			return nil, err
+		}
+		if current != observed {
 			return nil, ErrConflict
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO cover_assets VALUES(?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET path=excluded.path,source_url=excluded.source_url,updated_at=excluded.updated_at`, j.Input.BookID, name, candidate, time.Now().UnixMilli()); err != nil {

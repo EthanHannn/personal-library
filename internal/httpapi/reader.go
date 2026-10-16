@@ -81,7 +81,11 @@ func (a *App) Handler(config gateway.Config, mux *http.ServeMux, mode string) ht
 			gateway.Error(w, 429, "busy", "正在处理其他请求，请稍后重试")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		limit := 5 * time.Second
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads" {
+			limit = 30 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}))

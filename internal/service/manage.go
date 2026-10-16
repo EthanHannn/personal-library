@@ -47,6 +47,8 @@ func (a manageAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/manage/jobs", a.listJobs)
 	mux.HandleFunc("GET /api/v1/manage/jobs/{id}", a.job)
 	mux.HandleFunc("POST /api/v1/manage/jobs", a.enqueue)
+	mux.HandleFunc("POST /api/v1/manage/uploads", a.upload)
+	mux.HandleFunc("GET /api/v1/manage/jobs/{id}/cover", a.importCover)
 	mux.HandleFunc("GET /api/v1/manage/sources", a.sources)
 	mux.HandleFunc("POST /api/v1/manage/sources", a.saveSource)
 	mux.HandleFunc("PUT /api/v1/manage/sources/{id}", a.saveSource)

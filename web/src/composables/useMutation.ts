@@ -13,7 +13,8 @@ export function useMutation() {
     const controller = new AbortController(); active = controller
     pending.value = true; error.value = null
     try {
-      const result = await requestJSON<T>(path, { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' }, signal: controller.signal })
+      const multipart = body instanceof FormData
+      const result = await requestJSON<T>(path, { method, body: multipart ? body : JSON.stringify(body), headers: multipart ? undefined : { 'Content-Type': 'application/json' }, signal: controller.signal })
       return controller.signal.aborted ? null : result
     } catch (cause) {
       if (!controller.signal.aborted) error.value = cause instanceof APIError ? cause : new APIError('连接中断，请重试。', 0)

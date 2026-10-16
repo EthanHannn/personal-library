@@ -42,6 +42,7 @@ type Input struct {
 	SourceIDs       []string         `json:"sourceIds,omitempty"`
 	SourceSnapshots []SourceSnapshot `json:"sourceSnapshots,omitempty"`
 	Query           string           `json:"query,omitempty"`
+	Upload          *ImportUpload    `json:"upload,omitempty"`
 }
 type Job struct {
 	ID        string          `json:"id"`
@@ -63,6 +64,7 @@ type Manager struct {
 	Collected *os.Root
 	Remote    *Remote
 	mutex     sync.Mutex
+	uploads   chan struct{}
 }
 
 func Open(db *storage.Database, r *reader.Reader, novels, covers, collected string) (*Manager, error) {
@@ -75,7 +77,7 @@ func Open(db *storage.Database, r *reader.Reader, novels, covers, collected stri
 		c.Close()
 		return nil, err
 	}
-	return &Manager{DB: db, Reader: r, Novels: novels, Covers: c, Collected: f, Remote: NewRemote(db)}, nil
+	return &Manager{DB: db, Reader: r, Novels: novels, Covers: c, Collected: f, Remote: NewRemote(db), uploads: make(chan struct{}, 1)}, nil
 }
 func (m *Manager) Close() { m.Covers.Close(); m.Collected.Close() }
 func (m *Manager) Start(parent context.Context) (func(), error) {
@@ -293,7 +295,7 @@ func (m *Manager) RunOne(ctx context.Context) {
 	} else {
 		switch j.Kind {
 		case "import":
-			result, err = m.preview(ctx, j, j.Input)
+			result, err = m.previewImport(ctx, j)
 			status = "review"
 		case "collect":
 			result, err = m.collect(ctx, j)
