@@ -89,7 +89,7 @@ func call(h http.Handler, method, url, user string) *httptest.ResponseRecorder {
 
 func TestStaticAndAPIBoundaries(t *testing.T) {
 	h, _ := serviceFixture(t)
-	for _, url := range []string{"/", "/library", "/book/42", "/read/42?c=1", "/assets/app-test.js", "/covers/42.jpg", "/api/v1/me"} {
+	for _, url := range []string{"/", "/library", "/search", "/book/42", "/read/42?c=1", "/assets/app-test.js", "/covers/42.jpg", "/api/v1/me"} {
 		for user, code := range map[string]int{"": 401, "stranger": 403} {
 			w := call(h, "GET", url, user)
 			if w.Code != code || !json.Valid(w.Body.Bytes()) {
@@ -102,7 +102,7 @@ func TestStaticAndAPIBoundaries(t *testing.T) {
 		code  int
 		media string
 	}{
-		{"/", 200, "text/html"}, {"/book/42", 200, "text/html"}, {"/read/42?c=1", 200, "text/html"},
+		{"/", 200, "text/html"}, {"/search", 200, "text/html"}, {"/search?job=test", 200, "text/html"}, {"/book/42", 200, "text/html"}, {"/read/42?c=1", 200, "text/html"},
 		{"/assets/app-test.js", 200, "javascript"}, {"/assets/missing.js", 404, "application/json"},
 		{"/assets/", 404, "application/json"}, {"/api", 404, "application/json"}, {"/api/missing", 404, "application/json"},
 		{"/covers/42.jpg", 404, "application/json"}, {"/missing", 404, "application/json"}, {"/book/nope", 404, "application/json"},
@@ -142,7 +142,7 @@ func TestStaticAndAPIBoundaries(t *testing.T) {
 func TestBusinessReadsAndIdentity(t *testing.T) {
 	h, _ := serviceFixture(t)
 	checks := map[string][]string{
-		"/api/v1/me":                          {`"id":"default-reader"`, `"nickname":"我的昵称"`, `"logoutUrl":"https://auth.test/logout"`},
+		"/api/v1/me":                          {`"id":"default-reader"`, `"nickname":"我的昵称"`, `"logoutUrl":"https://auth.test/logout"`, `"portalUrl":"https://portal.test"`},
 		"/api/v1/profile":                     {`"accountUrl":"https://portal.test/settings"`, `"nickname":"我的昵称"`},
 		"/api/v1/books?limit=1":               {`"id":42`, `"nextAfter":null`},
 		"/api/v1/books/42":                    {`"intro":"简介"`, `"hasContent":true`},

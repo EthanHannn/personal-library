@@ -19,6 +19,7 @@ async function render(path = '/library') {
     { path: '/category/:tag', component: CatalogBrowser, props: route => ({ kind: 'category', name: route.params.tag }) },
     { path: '/author/:name', component: CatalogBrowser, props: route => ({ kind: 'author', name: route.params.name }) },
     { path: '/book/:id', component: { template: '<p>详情</p>' } },
+    { path: '/search', component: { template: '<p>在线找书</p>' } },
   ] })
   await router.push(path); await router.isReady()
   const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { attachTo: document.body, global: { plugins: [router] } })
@@ -26,14 +27,14 @@ async function render(path = '/library') {
 }
 const params = (url: string) => new URL(url, 'https://library.test').searchParams
 
-it('starts with high-score content and submits filters together with a fresh page', async () => {
+it('starts with all holdings and submits filters together with a fresh page', async () => {
   const fetch = vi.fn(async (path: string) => response(path === '/api/v1/categories' ? categories : page(Number(params(path).get('page')))))
   vi.stubGlobal('fetch', fetch)
   const { wrapper, router } = await render('/library?page=3')
   try {
     await vi.waitFor(() => expect(wrapper.findAll('.book-card')).toHaveLength(1))
     const initial = params(fetch.mock.calls[0]![0])
-    expect(initial.get('minScore')).toBe('7.5'); expect(initial.get('onlyContent')).toBe('1')
+    expect(initial.get('minScore')).toBe('0'); expect(initial.get('onlyContent')).toBe('0')
     const calls = fetch.mock.calls.length
     await wrapper.get('#catalog-search').setValue(' 星 ')
     await wrapper.get('#catalog-sort').setValue('words')
@@ -46,8 +47,8 @@ it('starts with high-score content and submits filters together with a fresh pag
     expect(last.get('page')).toBe('1'); expect(last.get('sortBy')).toBe('words')
     expect(last.get('minWords')).toBe('500001'); expect(last.get('maxWords')).toBe('1000000')
     await wrapper.get('.presets button:nth-child(2)').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.query.minScore).toBe('0'))
-    expect(router.currentRoute.value.query.onlyContent).toBe('0')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.minScore).toBe('7.5'))
+    expect(router.currentRoute.value.query.onlyContent).toBe('1')
     expect(router.currentRoute.value.query.search).toBe('星')
   } finally { wrapper.unmount() }
 })
@@ -76,7 +77,7 @@ it('preserves filters through pagination, history navigation and a fresh render'
   try {
     await vi.waitFor(() => expect(fresh.wrapper.text()).toContain('第 2 / 3 页'))
     expect((fresh.wrapper.get('#catalog-search').element as HTMLInputElement).value).toBe('星')
-    expect(fresh.wrapper.get('.presets button:nth-child(2)').attributes('aria-pressed')).toBe('true')
+    expect(fresh.wrapper.get('.presets button:first-child').attributes('aria-pressed')).toBe('true')
   } finally { fresh.wrapper.unmount() }
 })
 
@@ -87,7 +88,7 @@ it('resets an unapplied draft even when the URL is already at its defaults', asy
     await wrapper.get('#catalog-search').setValue('尚未提交')
     await wrapper.get('.submit-actions .text-button').trigger('click')
     expect((wrapper.get('#catalog-search').element as HTMLInputElement).value).toBe('')
-    expect((wrapper.get('#catalog-min-score').element as HTMLInputElement).value).toBe('7.5')
+    expect((wrapper.get('#catalog-min-score').element as HTMLInputElement).value).toBe('0')
   } finally { wrapper.unmount() }
 })
 

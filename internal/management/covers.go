@@ -144,9 +144,11 @@ func doubanCover(body []byte, b Metadata) (string, error) {
 	return "", nil
 }
 func (m *Manager) cover(ctx context.Context, j Job) (any, error) {
-	if f, _, err := m.Cover(ctx, j.Input.BookID); err == nil {
-		f.Close()
-		return map[string]any{"bookId": j.Input.BookID, "preserved": true}, nil
+	if !j.Input.Refresh {
+		if f, _, err := m.Cover(ctx, j.Input.BookID); err == nil {
+			f.Close()
+			return map[string]any{"bookId": j.Input.BookID, "preserved": true}, nil
+		}
 	}
 	var observed sql.NullString
 	if err := m.DB.Read.QueryRowContext(ctx, `SELECT (SELECT path FROM cover_assets WHERE book_id=?)`, j.Input.BookID).Scan(&observed); err != nil {

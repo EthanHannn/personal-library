@@ -100,7 +100,7 @@ func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gat
 		if nickname == "" {
 			nickname = user.Username
 		}
-		jsonResponse(w, map[string]any{"user": map[string]string{"id": user.ID, "nickname": nickname}, "logoutUrl": config.AuthOrigin + "/logout"})
+		jsonResponse(w, map[string]any{"user": map[string]string{"id": user.ID, "nickname": nickname}, "logoutUrl": config.AuthOrigin + "/logout", "portalUrl": config.PortalOrigin})
 	})
 	mux.HandleFunc("GET /api/v1/books/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := integer(r.PathValue("id"), 0, 1, 1<<53-1)

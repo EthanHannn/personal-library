@@ -48,7 +48,7 @@ it('keeps a failed removal visible, retries DELETE and preserves the separate re
     expect(wrapper.text()).toContain('第 3 章 · 章内 40%')
     expect(wrapper.find('.collection-actions a').attributes('href')).toBe('/read/42')
     expect(wrapper.findAll('.shelf-tabs [aria-current="page"]')).toHaveLength(1)
-    expect(wrapper.get('.shelf-tabs [aria-current="page"]').text()).toBe('最近阅读')
+    expect(wrapper.get('.shelf-tabs [aria-current="page"]').text()).toContain('最近阅读')
   } finally { wrapper.unmount() }
 })
 

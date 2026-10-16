@@ -9,29 +9,35 @@ function logout() { window.dispatchEvent(new Event('library:auth-lost')) }
 <template>
   <header class="site-header">
     <div class="header-inner">
-      <RouterLink class="wordmark" to="/" aria-label="知轩书房首页">知轩书房<span>个人书屋</span></RouterLink>
+      <RouterLink class="wordmark" to="/" aria-label="个人书房首页">个人书房</RouterLink>
       <nav class="nav" aria-label="主导航">
         <RouterLink to="/library">书库</RouterLink>
         <RouterLink to="/bookshelf">书架</RouterLink>
+        <RouterLink to="/search">在线找书</RouterLink>
         <RouterLink to="/profile">我的</RouterLink>
-        <a v-if="data" :href="data.logoutUrl" @click="logout">退出</a>
       </nav>
+      <div v-if="data" class="header-tools">
+        <a class="portal-link" :href="data.portalUrl">← 返回门户</a>
+        <a class="logout-link" :href="data.logoutUrl" @click="logout">退出</a>
+      </div>
     </div>
   </header>
 </template>
 
 <style scoped>
 .site-header { border-bottom: 1px solid var(--line); background: var(--paper); }
-.header-inner { max-width: 1180px; margin: auto; padding: 22px 28px; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.header-inner { max-width: 1180px; margin: auto; padding: 12px 28px; display: flex; justify-content: space-between; align-items: center; gap: 28px; }
 .wordmark { font-family: var(--serif); font-size: 26px; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.wordmark span { margin-left: 14px; font-family: var(--sans); font-size: 12px; font-weight: 400; color: var(--muted); }
 .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; }
-.nickname { color: var(--muted); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 600px) {
-  .header-inner { padding: 18px; gap: 12px; }
+.nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; border-bottom: 2px solid transparent; }
+.nav .router-link-active { border-color: var(--green); font-weight: 700; }
+.header-tools { display: flex; align-items: center; gap: 20px; font-size: 13px; }
+.header-tools a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; text-decoration: none; }
+.portal-link { font-weight: 600; }.logout-link { color: var(--muted); }
+@media (max-width: 760px) {
+  .header-inner { padding: 6px 18px 0; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; }
   .wordmark { font-size: 22px; }
-  .wordmark span, .nickname { display: none; }
-  .nav { gap: 16px; }
+  .header-tools { grid-column: 2; grid-row: 1; gap: 14px; }
+  .nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 }
-@media (max-width: 360px) { .wordmark { font-size: 20px; }.nav { gap: 12px; font-size: 13px; }.header-inner { gap: 10px; } }
 </style>

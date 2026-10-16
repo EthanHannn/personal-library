@@ -34,7 +34,7 @@ it('keeps navigation useful when no book is eligible for a homepage recommendati
   const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
   try {
     await vi.waitFor(() => expect(wrapper.text()).toContain('还没有阅读记录'))
-    expect(wrapper.get('h1').text()).toBe('知轩书房')
+    expect(wrapper.get('h1').text()).toBe('个人书房')
     expect(wrapper.find('a[href="/library"]').exists()).toBe(true)
     expect(wrapper.find('a[href^="/read/"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('第一本')

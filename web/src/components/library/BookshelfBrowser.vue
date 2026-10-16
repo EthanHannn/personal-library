@@ -29,14 +29,13 @@ async function changed(bookId: number, inShelf: boolean) {
 
 <template>
   <header class="shelf-heading">
-    <div><p class="eyebrow">我的阅读空间</p><h1 ref="heading" tabindex="-1">我的书架</h1><p>收藏想读的作品，从上次停下的位置继续。</p></div>
-    <dl v-if="data" class="shelf-counts"><div><dt>本收藏</dt><dd>{{ data.counts.shelf.toLocaleString() }}</dd></div><div><dt>本读过</dt><dd>{{ data.counts.reading.toLocaleString() }}</dd></div></dl>
+    <h1 ref="heading" tabindex="-1">我的书架</h1>
+    <RouterLink class="text-button" to="/search">在线找书 →</RouterLink>
   </header>
   <div class="shelf-controls">
-    <nav class="shelf-tabs" aria-label="书架内容"><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf' }"><a :href="href" :aria-current="view === 'shelf' ? 'page' : undefined" @click="navigate">已收藏</a></RouterLink><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf', query: { view: 'reading' } }"><a :href="href" :aria-current="view === 'reading' ? 'page' : undefined" @click="navigate">最近阅读</a></RouterLink></nav>
+    <nav class="shelf-tabs" aria-label="书架内容"><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf' }"><a :href="href" :aria-current="view === 'shelf' ? 'page' : undefined" @click="navigate">已收藏<span v-if="data" class="tab-count">{{ data.counts.shelf.toLocaleString() }}</span></a></RouterLink><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf', query: { view: 'reading' } }"><a :href="href" :aria-current="view === 'reading' ? 'page' : undefined" @click="navigate">最近阅读<span v-if="data" class="tab-count">{{ data.counts.reading.toLocaleString() }}</span></a></RouterLink></nav>
     <button class="text-button" :disabled="pending" @click="reload">刷新</button>
   </div>
-  <p class="muted collection-order">{{ view === 'shelf' ? '按收藏时间从近到远；移出书架会保留阅读记录。' : '按最近阅读时间排序；未加入书架的作品也会出现在这里。' }}</p>
   <p class="collection-notice" role="status">{{ notice }}</p>
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <template v-if="data">
@@ -48,7 +47,10 @@ async function changed(bookId: number, inShelf: boolean) {
 </template>
 
 <style scoped>
-.shelf-heading { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 22px; padding: 32px 36px; background: #294e42; border-radius: 22px; color: #e6eee8; }.shelf-heading .eyebrow { color: #efb69d; }.shelf-heading h1 { color: var(--paper); }.shelf-heading p { line-height: 1.8; }.shelf-counts { display: flex; gap: 32px; margin: 0 0 8px; }.shelf-counts div { display: flex; align-items: baseline; gap: 8px; }.shelf-counts dd { order: -1; margin: 0; font: 32px var(--serif); color: white; }.shelf-counts dt { font-size: 13px; }
-.shelf-controls { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); margin-top: 32px; gap: 16px; }.shelf-tabs { display: flex; gap: 24px; }.shelf-tabs a { display: block; padding: 16px 0; font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }.shelf-tabs a[aria-current=page] { border-color: var(--green); }.collection-order { font-size: 13px; }.collection-notice { color: var(--green); font-size: 14px; line-height: 1.8; }.collection-notice:empty { margin: 0; }.collection-empty { padding: 40px 24px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; background: var(--paper); }.collection-empty h2 { font: 700 25px var(--serif); color: var(--green); }.collection-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 28px; }
-@media (max-width: 600px) { .shelf-heading { padding: 22px; border-radius: 16px; }.shelf-counts { gap: 24px; }.shelf-heading h1 { font-size: 32px; } }
+.shelf-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
+.shelf-heading h1 { font-size: 26px; margin: 0; }.shelf-heading .text-button { text-decoration: none; }
+.shelf-controls { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); margin: 8px 0 20px; gap: 16px; }
+.shelf-tabs { display: flex; gap: 24px; }.shelf-tabs a { display: flex; align-items: center; gap: 6px; padding: 14px 0; font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; font-size: 14px; }.shelf-tabs a[aria-current=page] { border-color: var(--green); }.tab-count { font-size: 12px; font-weight: 400; color: var(--muted); }
+.collection-notice { color: var(--green); font-size: 14px; line-height: 1.8; }.collection-notice:empty { margin: 0; }.collection-empty { padding: 40px 24px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; background: var(--paper); }.collection-empty h2 { font: 700 25px var(--serif); color: var(--green); }.collection-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 28px; }
+@media (max-width: 360px) { .shelf-tabs { gap: 16px; }.shelf-heading h1 { font-size: 24px; } }
 </style>

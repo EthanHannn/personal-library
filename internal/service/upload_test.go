@@ -112,4 +112,13 @@ func TestUploadedBookHTTPPreviewConfirmAndCover(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "outside.txt")); !os.IsNotExist(err) {
 		t.Fatal("client filename used as path")
 	}
+	coverJobPath := fmt.Sprintf("/api/v1/books/%d/cover-jobs", preview.BookID)
+	if got := shelfRequest(h, "POST", coverJobPath, `{"refresh":true}`, "owner", "https://wrong.test"); got.Code != 403 {
+		t.Fatal("cross-origin cover refresh accepted", got.Code)
+	}
+	got = shelfRequest(h, "POST", coverJobPath, `{"refresh":true}`, "owner", c.Origin)
+	var refresh management.Job
+	if err := json.Unmarshal(got.Body.Bytes(), &refresh); err != nil || got.Code != 202 || !refresh.Input.Refresh || refresh.Input.BookID != preview.BookID {
+		t.Fatal("explicit refresh not persisted", got.Code, got.Body.String(), err)
+	}
 }

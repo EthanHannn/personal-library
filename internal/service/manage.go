@@ -140,7 +140,9 @@ func (a manageAPI) enqueueCover(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
-	var body struct{}
+	var body struct {
+		Refresh bool `json:"refresh"`
+	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
@@ -149,7 +151,7 @@ func (a manageAPI) enqueueCover(w http.ResponseWriter, r *http.Request) {
 		gateway.Error(w, 400, "invalid_book", "作品编号无效")
 		return
 	}
-	j, err := a.jobs.Enqueue(r.Context(), "cover", management.Input{BookID: id})
+	j, err := a.jobs.Enqueue(r.Context(), "cover", management.Input{BookID: id, Refresh: body.Refresh})
 	if err != nil {
 		manageError(w, err)
 		return

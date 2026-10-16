@@ -15,8 +15,8 @@ export interface CatalogFilters {
 }
 export interface CatalogScope { kind: 'library' | 'category' | 'author'; name: string }
 export const defaults: CatalogFilters = {
-  search: '', author: '', tag: '', tag1: '', tag2: '', minScore: '7.5', maxScore: '10',
-  minWords: '0', maxWords: '9007199254740991', onlyContent: '1', sortBy: 'score',
+  search: '', author: '', tag: '', tag1: '', tag2: '', minScore: '0', maxScore: '10',
+  minWords: '0', maxWords: '9007199254740991', onlyContent: '0', sortBy: 'score',
 }
 export const filterKeys = Object.keys(defaults) as (keyof CatalogFilters)[]
 export const sorts = [

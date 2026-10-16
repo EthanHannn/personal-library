@@ -5,6 +5,50 @@ import type { BookState, VoteType } from '../../api'
 import { deferred, response, voting } from '../../test/fixtures'
 import BookDetail from './BookDetail.vue'
 
+it('keeps a current cover collapsed and only refreshes it on an explicit request', async () => {
+  const state = detail()
+  state.book.coverUrl = '/api/v1/books/42/cover'
+  const fetch = vi.fn(async (_path: string, options?: RequestInit) => options?.method === 'POST'
+    ? response({ id: 'cover-job' }, 202) : response(state))
+  vi.stubGlobal('fetch', fetch)
+  const { wrapper } = await render()
+  try {
+    const maintenance = wrapper.get('details.cover-request')
+    expect(maintenance.attributes('open')).toBeUndefined()
+    expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+    maintenance.element.setAttribute('open', '')
+    await maintenance.get('button').trigger('click'); await flushPromises()
+    const request = fetch.mock.calls.find(([, options]) => options?.method === 'POST')!
+    expect(request[0]).toBe('/api/v1/books/42/cover-jobs')
+    expect(JSON.parse(request[1]!.body as string)).toEqual({ refresh: true })
+    expect(wrapper.get('.cover-request a').attributes('href')).toBe('/manage?tab=jobs&job=cover-job')
+  } finally { wrapper.unmount() }
+})
+
+it('loads a bounded directory only when opened and links chapters to explicit reading positions', async () => {
+  const state = detail()
+  state.book.hasContent = true; state.book.chapterCount = 51
+  const fetch = vi.fn(async (path: string) => path.includes('/chapters?')
+    ? response(path.includes('after=50') ? { chapters: [{ idx: 51, title: '第 51 章' }], nextAfter: null }
+      : { chapters: [{ idx: 1, title: '第一章' }], nextAfter: 50 }) : response(state))
+  vi.stubGlobal('fetch', fetch)
+  const { wrapper } = await render()
+  try {
+    expect(fetch.mock.calls.some(([path]) => path.includes('/chapters?'))).toBe(false)
+    const directory = wrapper.get('details.detail-directory')
+    directory.element.setAttribute('open', '')
+    await directory.trigger('toggle')
+    await vi.waitFor(() => expect(wrapper.find('.chapter-links a').exists()).toBe(true))
+    expect(wrapper.get('.chapter-links a').attributes('href')).toBe('/read/42?c=1')
+    await wrapper.get('.directory-pages button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('.chapter-links a').text()).toBe('第 51 章'))
+    expect(wrapper.get('.chapter-links a').attributes('href')).toBe('/read/42?c=51')
+    await wrapper.get('.directory-pages button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('.chapter-links a').text()).toBe('第一章'))
+    expect(fetch.mock.calls.filter(([path]) => path.includes('/chapters?')).every(([path]) => path.includes('limit=50'))).toBe(true)
+  } finally { wrapper.unmount() }
+})
+
 function detail(type: VoteType | null = null, id = 42): BookState {
   return { book: { id, title: `作品 ${id}`, author: '作者', tag1: '小说', tag2: '', wordCount: 0, chapterCount: 0, hasContent: false, score: 8.5 }, inShelf: false, progress: null, vote: voting(type, id) }
 }
@@ -32,7 +76,7 @@ it('saves all five choices on a book without text and restores the selection aft
       await wrapper.findAll('button').find(b => b.text().startsWith(label))!.trigger('click')
       await vi.waitFor(() => expect(wrapper.text()).toContain(`已保存为${label}`))
       expect(wrapper.get('[aria-pressed="true"]').text()).toContain(label)
-      expect(wrapper.text()).toContain('来源评分 8.5 分')
+      expect(wrapper.get('.detail-rating').text()).toBe('8.5 来源评分')
       expect(wrapper.text()).toContain('票数分布 · 3 票')
     }
     expect(fetch.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(5)

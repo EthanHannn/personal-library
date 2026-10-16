@@ -119,7 +119,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div ref="scroller" class="reader-scroll" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report">
     <article class="reader-paper" :class="{ colorized: colorize }" :style="{ fontSize: `${fontSize}px` }">
-      <header class="reader-chapter-heading"><p class="chapter-kicker">知轩书房</p><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ title }}</h1></header>
+      <header class="reader-chapter-heading"><p class="chapter-kicker">个人书房</p><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ title }}</h1></header>
       <p v-for="{ paragraph, index } in bodyParagraphs" :key="paragraph.id" :data-paragraph="paragraph.id" class="reader-paragraph" :class="{ speaking: highlight === index }">
         <span v-for="(token, tokenIndex) in paragraph.tokens" :key="tokenIndex" :class="`token-${token.kind}`">{{ token.text }}</span>
       </p>

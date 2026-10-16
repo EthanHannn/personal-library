@@ -15,6 +15,7 @@ export interface Book {
 export interface Identity {
   user: { id: string; nickname: string }
   logoutUrl: string
+  portalUrl: string
 }
 
 export interface CatalogBook extends Book { popularity: number; xiancaoCount: number }

@@ -13,9 +13,9 @@ const scope = computed(() => ({ kind: props.kind, name: props.name }))
 const { data, pending, error, reload, categories, filters, apply, reset, showAll, pageLink } = useCatalog(scope)
 const { data: categoryData, error: categoryError, reload: reloadCategories } = categories
 const title = computed(() => props.kind === 'library' ? '我的书库' : props.name)
-const description = computed(() => props.kind === 'author' ? '这位作者在书屋中的作品。可切换到全部馆藏，查看未评分或尚无正文的书目。'
+const description = computed(() => props.kind === 'author' ? '这位作者在书房中的全部作品。'
   : props.kind === 'category' ? '收录于这一分类的作品。按评分、篇幅或入库时间，找下一本想读的书。'
-    : '从书名、作者或分类出发，找下一本想读的书。默认选出 7.5 分以上且有正文的作品。')
+    : '从书名、作者或分类出发，找下一本想读的书。')
 </script>
 
 <template>
@@ -23,6 +23,7 @@ const description = computed(() => props.kind === 'author' ? '这位作者在书
     <RouterLink v-if="kind !== 'library'" class="back-link" to="/library">← 返回书库</RouterLink>
     <p class="eyebrow">{{ kind === 'author' ? '作者作品' : kind === 'category' ? '分类书目' : '藏书目录' }}</p>
     <h1>{{ title }}</h1><p class="muted">{{ description }}</p>
+    <RouterLink v-if="kind === 'library'" class="online-search-link" to="/search">在线找书 →</RouterLink>
   </header>
   <CatalogFilters :filters="filters" :categories="categoryData?.categories ?? []" @apply="apply" @reset="reset" />
   <CategoryDirectory v-if="categoryData" :categories="categoryData.categories" />

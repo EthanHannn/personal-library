@@ -35,8 +35,8 @@ function reset() { Object.assign(draft, defaults); emit('reset') }
 <template>
   <section class="catalog-filters" aria-label="书库筛选">
     <div class="presets" role="group" aria-label="馆藏预设">
-      <button type="button" :aria-pressed="featured" @click="preset(true)">高分有正文 <span>7.5+</span></button>
       <button type="button" :aria-pressed="all" @click="preset(false)">全部馆藏</button>
+      <button type="button" :aria-pressed="featured" @click="preset(true)">高分有正文 <span>7.5+</span></button>
     </div>
     <form role="search" aria-label="搜索与筛选作品" @submit.prevent="submit">
       <label class="search-field" for="catalog-search">书名 / 作者<input id="catalog-search" v-model="draft.search" type="search" maxlength="100" placeholder="输入书名或作者" /></label>

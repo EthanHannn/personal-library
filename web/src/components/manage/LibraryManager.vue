@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import '../../manage.css'
 import { useRoute, useRouter } from 'vue-router'
 import type { Job } from '../../manage'
 import { jobNames, jobStates } from '../../manage'
@@ -43,7 +44,3 @@ async function covers() { const result = await action.run<{ jobs: Job[] }>('/api
   </template>
   <p v-if="action.error.value" role="alert">{{ action.error.value.message }}</p>
 </template>
-
-<style>
-.manage-tabs { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }.manage-tabs a { padding: 14px 0; text-decoration: none; border-bottom: 3px solid transparent; }.manage-tabs a[aria-current=page] { border-color: var(--green); font-weight: 700; }.manage-form { max-width: 780px; margin: 24px 0; }.manage-form h2 { font: 700 26px var(--serif); }.manage-form p { font-size: 14px; line-height: 1.9; }.manage-form label { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; min-width: 0; font-size: 14px; }.manage-form input,.manage-form select,.manage-form textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); padding: 12px; font: inherit; }.manage-form textarea { resize: vertical; }.form-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }.manage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }.job-list { list-style: none; padding: 0; margin: 28px 0; }.job-list a { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; text-decoration: none; border-bottom: 1px solid var(--line); padding: 20px 0; overflow-wrap: anywhere; }.job-list span { font-size: 12px; color: var(--muted); }@media(max-width:450px) { .form-pair { grid-template-columns: minmax(0,1fr); gap: 0; }.manage-tabs { gap: 16px; font-size: 14px; } }
-</style>

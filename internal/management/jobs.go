@@ -35,6 +35,7 @@ type Input struct {
 	Path            string           `json:"path,omitempty"`
 	Encoding        string           `json:"encoding,omitempty"`
 	BookID          int64            `json:"bookId,omitempty"`
+	Refresh         bool             `json:"refresh,omitempty"`
 	URL             string           `json:"url,omitempty"`
 	MaxChapters     int              `json:"maxChapters,omitempty"`
 	SourceID        string           `json:"sourceId,omitempty"`

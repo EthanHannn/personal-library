@@ -306,6 +306,34 @@ func TestRealCoverMatchingValidationAndPreservation(t *testing.T) {
 	if calls != 2 {
 		t.Fatal("existing cover replaced", calls)
 	}
+	var original string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=1`).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	// Only an explicit refresh may replace an existing image.
+	b.Reset()
+	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 120, 180)))
+	j = enqueue(t, m, "cover", Input{BookID: 1, Refresh: true})
+	m.RunOne(ctx)
+	state(t, m, j.ID, "completed")
+	var refreshed string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=1`).Scan(&refreshed); err != nil || refreshed == original || calls != 4 {
+		t.Fatal("explicit refresh did not publish the new cover", refreshed, calls, err)
+	}
+	// Unavailable providers must leave the last valid image selected.
+	m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) { return nil, fmt.Errorf("offline") })
+	j = enqueue(t, m, "cover", Input{BookID: 1, Refresh: true})
+	m.RunOne(ctx)
+	state(t, m, j.ID, "failed")
+	var preserved string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=1`).Scan(&preserved); err != nil || preserved != refreshed {
+		t.Fatal("failed refresh changed the current cover", preserved, err)
+	}
+	f, _, err = m.Cover(ctx, 1)
+	if err != nil {
+		t.Fatal("failed refresh lost the cover", err)
+	}
+	f.Close()
 	for _, raw := range []string{"http://m.qidian.com/", "https://m.qidian.com.evil.test/", "https://127.0.0.1/a", "https://m.qidian.com:123/a", "https://x@m.qidian.com/a"} {
 		u, _ := url.Parse(raw)
 		if allowedURL(u) {

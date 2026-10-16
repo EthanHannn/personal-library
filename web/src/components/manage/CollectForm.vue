@@ -6,9 +6,10 @@ import { useMutation } from '../../composables/useMutation'
 import { useRequest } from '../../composables/useRequest'
 import RequestStatus from '../RequestStatus.vue'
 import SourceSearchForm from './SourceSearchForm.vue'
+const props = withDefaults(defineProps<{ initialMode?: 'url' | 'search' }>(), { initialMode: 'url' })
 const emit = defineEmits<{ created: [job: Job] }>()
 const { data, pending: loading, error: loadError, reload } = useRequest<SourcesPage>('/api/v1/manage/sources')
-const mode = shallowRef<'url' | 'search'>('url')
+const mode = shallowRef<'url' | 'search'>(props.initialMode)
 const sourceId = shallowRef('qidian'), url = shallowRef('')
 const limit = shallowRef(200)
 const enabled = computed(() => data.value?.sources.filter(s => s.enabled) ?? [])
@@ -24,7 +25,7 @@ async function submit() {
 <template>
   <RequestStatus :pending="loading" :error="loadError" @retry="reload" />
   <section v-if="data && error?.status !== 401">
-    <div class="manage-actions"><button class="button secondary" :aria-pressed="mode === 'url'" @click="mode = 'url'">作品链接</button><button class="button secondary" :aria-pressed="mode === 'search'" @click="mode = 'search'">多源搜书</button></div>
+    <div class="manage-actions collect-modes"><button class="button secondary" :aria-pressed="mode === 'url'" @click="mode = 'url'">作品链接</button><button class="button secondary" :aria-pressed="mode === 'search'" @click="mode = 'search'">多源搜书</button></div>
     <SourceSearchForm v-if="mode === 'search'" :sources="data.sources" @created="emit('created', $event)" />
     <form v-else class="manage-form" @submit.prevent="submit">
       <h2>网络采集</h2><p class="muted">选择书源并填写作品链接，采集书目、目录和正文。完成后检查预览，再确认加入本地书库。</p>
@@ -39,3 +40,7 @@ async function submit() {
   </section>
   <RequestStatus :pending="false" :error="error" @retry="submit" />
 </template>
+
+<style scoped>
+.collect-modes [aria-pressed="true"] { background: var(--green); color: var(--paper); border-color: var(--green); }
+</style>
