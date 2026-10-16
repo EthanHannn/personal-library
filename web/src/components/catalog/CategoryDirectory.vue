@@ -11,5 +11,7 @@ defineProps<{ categories: Category[] }>()
 </template>
 
 <style scoped>
-.category-directory { margin: 20px 0 28px; padding-block: 16px; border-bottom: 1px solid var(--line); }.category-directory summary { min-height: 28px; cursor: pointer; color: var(--green); font-size: 14px; }.category-directory summary span { margin-left: 12px; font-size: 12px; }.category-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }.category-links a { min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; overflow-wrap: anywhere; }.category-links a:hover { background: var(--paper); }.category-links span { font-size: 12px; color: var(--muted); }
+.category-directory { margin: 0 0 16px; border-bottom: 1px solid var(--line); }
+.category-directory summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--green); font-size: 13px; }.category-directory summary span { margin-left: 10px; font-size: 12px; }
+.category-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }.category-links a { min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); text-decoration: none; overflow-wrap: anywhere; font-size: 13px; }.category-links a:hover { background: var(--paper); }.category-links span { font-size: 12px; color: var(--muted); }
 </style>

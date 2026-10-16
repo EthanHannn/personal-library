@@ -41,5 +41,5 @@ async function toggle(source: BookSource) {
   <p v-if="action.error.value" role="alert">{{ action.error.value.message }} <button class="text-button" @click="reload">刷新书源</button></p>
 </template>
 <style scoped>
-.source-manager { max-width: 900px; }.source-manager h2 { font: 700 26px var(--serif); }.source-manager p { font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }.sources-list { list-style: none; padding: 0; }.sources-list > li { padding: 24px 0; border-bottom: 1px solid var(--line); }.sources-list h3 { font-size: 18px; }.source-state { margin-left: 12px; font: 12px var(--sans); color: var(--muted); }
+.source-manager { max-width: 900px; }.source-manager h2 { font: 650 18px/1.5 var(--sans); }.source-manager p { font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }.sources-list { list-style: none; padding: 0; }.sources-list > li { padding: 24px 0; border-bottom: 1px solid var(--line); }.sources-list h3 { font-size: 18px; }.source-state { margin-left: 12px; font: 12px var(--sans); color: var(--muted); }
 </style>

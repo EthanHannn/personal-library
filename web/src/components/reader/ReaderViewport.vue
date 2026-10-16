@@ -119,7 +119,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div ref="scroller" class="reader-scroll" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report">
     <article class="reader-paper" :class="{ colorized: colorize }" :style="{ fontSize: `${fontSize}px` }">
-      <header class="reader-chapter-heading"><p class="chapter-kicker">个人书房</p><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ title }}</h1></header>
+      <header class="reader-chapter-heading"><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ title }}</h1></header>
       <p v-for="{ paragraph, index } in bodyParagraphs" :key="paragraph.id" :data-paragraph="paragraph.id" class="reader-paragraph" :class="{ speaking: highlight === index }">
         <span v-for="(token, tokenIndex) in paragraph.tokens" :key="tokenIndex" :class="`token-${token.kind}`">{{ token.text }}</span>
       </p>
@@ -135,7 +135,6 @@ onBeforeUnmount(() => clearTimeout(timer))
 .reader-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--reader-border) var(--reader-shell); }
 .reader-paper { max-width: 820px; min-height: 100%; margin: auto; padding: 48px 54px 80px; background: var(--reader-paper); font-family: var(--serif); line-height: 2; }
 .reader-chapter-heading { border-bottom: 1px solid var(--reader-border); padding-bottom: 20px; margin-bottom: 32px; }
-.chapter-kicker { color: var(--reader-muted); font: 12px var(--sans); letter-spacing: .2em; }
 .reader-chapter-title { color: var(--reader-title); font-size: 1.5em; }
 .reader-paragraph { margin: 0 0 1em; white-space: pre-wrap; overflow-wrap: anywhere; scroll-margin-top: 24px; }
 .reader-paragraph.speaking, .reader-chapter-title.speaking { background: var(--reader-soft); outline: 2px solid var(--reader-border); border-radius: 3px; }

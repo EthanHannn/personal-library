@@ -29,11 +29,11 @@ async function changed(bookId: number, inShelf: boolean) {
 
 <template>
   <header class="shelf-heading">
-    <h1 ref="heading" tabindex="-1">我的书架</h1>
+    <h1 ref="heading" tabindex="-1">书架</h1>
     <RouterLink class="text-button" to="/search">在线找书 →</RouterLink>
   </header>
   <div class="shelf-controls">
-    <nav class="shelf-tabs" aria-label="书架内容"><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf' }"><a :href="href" :aria-current="view === 'shelf' ? 'page' : undefined" @click="navigate">已收藏<span v-if="data" class="tab-count">{{ data.counts.shelf.toLocaleString() }}</span></a></RouterLink><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf', query: { view: 'reading' } }"><a :href="href" :aria-current="view === 'reading' ? 'page' : undefined" @click="navigate">最近阅读<span v-if="data" class="tab-count">{{ data.counts.reading.toLocaleString() }}</span></a></RouterLink></nav>
+    <nav class="section-tabs shelf-tabs" aria-label="书架内容"><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf' }"><a :href="href" :aria-current="view === 'shelf' ? 'page' : undefined" @click="navigate">已收藏<span v-if="data" class="tab-count">{{ data.counts.shelf.toLocaleString() }}</span></a></RouterLink><RouterLink v-slot="{ href, navigate }" custom :to="{ path: '/bookshelf', query: { view: 'reading' } }"><a :href="href" :aria-current="view === 'reading' ? 'page' : undefined" @click="navigate">最近阅读<span v-if="data" class="tab-count">{{ data.counts.reading.toLocaleString() }}</span></a></RouterLink></nav>
     <button class="text-button" :disabled="pending" @click="reload">刷新</button>
   </div>
   <p class="collection-notice" role="status">{{ notice }}</p>
@@ -48,9 +48,11 @@ async function changed(bookId: number, inShelf: boolean) {
 
 <style scoped>
 .shelf-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
-.shelf-heading h1 { font-size: 26px; margin: 0; }.shelf-heading .text-button { text-decoration: none; }
-.shelf-controls { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); margin: 8px 0 20px; gap: 16px; }
-.shelf-tabs { display: flex; gap: 24px; }.shelf-tabs a { display: flex; align-items: center; gap: 6px; padding: 14px 0; font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; font-size: 14px; }.shelf-tabs a[aria-current=page] { border-color: var(--green); }.tab-count { font-size: 12px; font-weight: 400; color: var(--muted); }
-.collection-notice { color: var(--green); font-size: 14px; line-height: 1.8; }.collection-notice:empty { margin: 0; }.collection-empty { padding: 40px 24px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; background: var(--paper); }.collection-empty h2 { font: 700 25px var(--serif); color: var(--green); }.collection-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 28px; }
-@media (max-width: 360px) { .shelf-tabs { gap: 16px; }.shelf-heading h1 { font-size: 24px; } }
+.shelf-heading h1 { margin: 0; }
+.shelf-controls { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); margin: 8px 0 16px; gap: 16px; }
+.shelf-tabs { border: 0; }.tab-count { font-size: 12px; font-weight: 400; color: var(--muted); }
+.collection-notice { color: var(--green); font-size: 14px; line-height: 1.7; }.collection-notice:empty { margin: 0; }
+.collection-empty { padding: 32px 20px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--paper); }.collection-empty h2 { font: 650 21px var(--sans); color: var(--green); }.collection-empty p { font-size: 14px; }
+.collection-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+@media (max-width: 360px) { .shelf-tabs { gap: 16px; } }
 </style>

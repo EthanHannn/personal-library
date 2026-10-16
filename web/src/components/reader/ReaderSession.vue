@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
     <ReaderNotice :book-id="bookId" :expired="progress.expired.value" :taken="progress.taken.value" :storage-unavailable="progress.storageError.value" :conflict="progress.conflict.value" :recovery="recovery" :error="loader.error.value" @choose="choose" @restart="restart" @retry="open" />
     <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :loading="loader.loading.value" @position="progress.capture" @visible="visibleIndex = $event" @more="more" />
     <div v-else class="reader-empty" role="status">{{ loader.loading.value ? '正在翻开书页…' : '请选择章节或恢复阅读位置' }}</div>
-    <ReaderDialog v-if="panel" :title="panelTitle" @close="panel = null">
+    <ReaderDialog v-if="panel" :title="panelTitle" :directory="panel === 'directory'" @close="panel = null">
       <ChapterDrawer v-if="panel === 'directory'" :book-id="bookId" :current="chapter" :total="loader.state.value?.book.chapterCount ?? 0" @navigate="navigate" />
       <ReaderSettings v-else-if="panel === 'settings'" :preferences="prefs.preferences.value" :warning="prefs.warning.value" @update="settings" />
       <TtsControls v-else :supported="tts.supported.value" :voices="tts.voices.value" :status="tts.status.value" :preferences="prefs.preferences.value" :index="tts.currentIndex.value" :total="paragraphs.length" :error="tts.error.value" @toggle="tts.toggle(visibleIndex)" @stop="tts.stop" @previous="tts.start(tts.currentIndex.value - 1)" @next="tts.start(tts.currentIndex.value + 1)" @update="prefs.update({ ...prefs.preferences.value, ...$event })" />
@@ -189,9 +189,9 @@ onBeforeUnmount(() => {
 <style>
 .reader-session { height: 100dvh; display: flex; flex-direction: column; background: var(--reader-shell); color: var(--reader-text); }
 .reader-session a { color: var(--reader-title); }.reader-session :focus-visible { outline-color: var(--reader-accent); }
-.reader-button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 1px solid var(--reader-border); border-radius: 6px; background: var(--reader-paper); color: var(--reader-text); font: 14px var(--sans); text-decoration: none; }
+.reader-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 9px 14px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-paper); color: var(--reader-text); font: 14px var(--sans); text-decoration: none; }
 .reader-button:hover:not(:disabled) { background: var(--reader-soft); }.reader-button.primary { background: var(--reader-soft); border-color: var(--reader-accent); }.reader-button:disabled { opacity: .45; cursor: default; }
 .reader-muted { color: var(--reader-muted); }.reader-row { display: flex; align-items: center; gap: 8px; }
-.reader-session input:not([type=range]):not([type=checkbox]), .reader-session select { min-height: 42px; border: 1px solid var(--reader-border); border-radius: 5px; background: var(--reader-paper); color: var(--reader-text); padding: 8px; font: inherit; }
+.reader-session :where(input:not([type=range]):not([type=checkbox]), select) { min-height: 44px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-paper); color: var(--reader-text); padding: 8px; font: inherit; }
 .reader-empty { flex: 1; display: grid; place-items: center; padding: 30px; color: var(--reader-muted); }
 </style>

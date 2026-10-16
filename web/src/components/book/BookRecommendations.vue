@@ -2,6 +2,7 @@
 import type { RelatedBooks } from '../../api'
 import { useRequest } from '../../composables/useRequest'
 import RequestStatus from '../RequestStatus.vue'
+import BookCard from './BookCard.vue'
 
 const props = defineProps<{ bookId: number }>()
 const { data, pending, error, reload } = useRequest<RelatedBooks>(() => `/api/v1/books/${props.bookId}/recommendations`)
@@ -13,11 +14,16 @@ const { data, pending, error, reload } = useRequest<RelatedBooks>(() => `/api/v1
     <p class="muted">按作者、分类与篇幅挑选，均已收录正文。</p>
     <RequestStatus :pending="pending" :error="error" @retry="reload" />
     <ul v-if="data?.entries?.length">
-      <li v-for="entry in data.entries" :key="entry.book.id"><RouterLink :to="`/book/${entry.book.id}`"><span class="related-reason">{{ entry.reason }}</span><h3>{{ entry.book.title }}</h3><p>{{ entry.book.author }} · {{ entry.book.score.toFixed(1) }} 分</p></RouterLink></li>
+      <li v-for="entry in data.entries" :key="entry.book.id"><BookCard :book="entry.book" heading-tag="h3"><p class="related-reason">{{ entry.reason }} · {{ entry.book.score.toFixed(1) }} 分</p></BookCard></li>
     </ul>
   </section>
 </template>
 
 <style scoped>
-.recommendations { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 24px; }.recommendations h2 { font: 700 24px var(--serif); }.recommendations > p { font-size: 13px; }.recommendations ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }.recommendations a { display: block; height: 100%; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); text-decoration: none; overflow-wrap: anywhere; }.recommendations a:hover { border-color: var(--green); }.recommendations h3 { font: 700 20px/1.6 var(--serif); margin: 8px 0; }.recommendations li p { color: var(--muted); font-size: 12px; }.related-reason { font-size: 12px; color: var(--ochre); }@media(max-width:450px) { .recommendations ul { grid-template-columns: minmax(0,1fr); } }
+.recommendations { margin-top: var(--space-section); border-top: 1px solid var(--line); padding-top: 24px; }
+.recommendations h2 { font: 650 18px/1.5 var(--sans); color: var(--green); margin: 0; }
+.recommendations > p { font-size: 13px; }
+.recommendations ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.related-reason { font-size: 12px; color: var(--ochre); margin: 12px 0 0; }
+@media (max-width: 700px) { .recommendations ul { grid-template-columns: minmax(0, 1fr); } }
 </style>

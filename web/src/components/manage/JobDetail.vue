@@ -56,5 +56,5 @@ async function act(name: string) { if (await action.run(`/api/v1/manage/jobs/${e
 
 <style scoped>
 .import-cover { width: 120px; max-height: 180px; object-fit: contain; border-radius: 6px; }
-.job-detail { margin: 24px 0; padding: 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); overflow-wrap: anywhere; }.job-detail h2 { font-size: 24px; }.job-detail h3 { font: 700 24px/1.6 var(--serif); }.job-detail h3 span { font: 14px var(--sans); }.job-detail li,.job-detail p { line-height: 1.9; }.job-detail ol,.job-detail ul { padding-left: 24px; }.preview-warnings { color: var(--ochre); }.job-detail .manage-actions { margin-top: 20px; }@media(max-width:450px) { .job-detail { padding: 18px; } }
+.job-detail { margin: 24px 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); overflow-wrap: anywhere; }.job-detail h2 { font-size: 18px; }.job-detail h3 { font: 650 20px/1.5 var(--serif); }.job-detail h3 span { font: 14px var(--sans); }.job-detail li,.job-detail p { line-height: 1.9; }.job-detail ol,.job-detail ul { padding-left: 24px; }.preview-warnings { color: var(--ochre); }.job-detail .manage-actions { margin-top: 20px; }@media(max-width:450px) { .job-detail { padding: 18px; } }
 </style>

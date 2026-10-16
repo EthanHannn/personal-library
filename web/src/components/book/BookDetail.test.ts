@@ -27,25 +27,27 @@ it('keeps a current cover collapsed and only refreshes it on an explicit request
 
 it('loads a bounded directory only when opened and links chapters to explicit reading positions', async () => {
   const state = detail()
-  state.book.hasContent = true; state.book.chapterCount = 51
-  const fetch = vi.fn(async (path: string) => path.includes('/chapters?')
-    ? response(path.includes('after=50') ? { chapters: [{ idx: 51, title: '第 51 章' }], nextAfter: null }
-      : { chapters: [{ idx: 1, title: '第一章' }], nextAfter: 50 }) : response(state))
+  state.book.hasContent = true; state.book.chapterCount = 101
+  const fetch = vi.fn(async (path: string) => path.includes('/directory?')
+    ? response(path.includes('after=100') ? { chapters: [{ idx: 101, title: '第 101 章' }], nextAfter: null }
+      : { chapters: [{ idx: 1, title: '第一章' }], nextAfter: 100 }) : response(state))
   vi.stubGlobal('fetch', fetch)
-  const { wrapper } = await render()
+  const { wrapper, router } = await render()
   try {
-    expect(fetch.mock.calls.some(([path]) => path.includes('/chapters?'))).toBe(false)
+    expect(fetch.mock.calls.some(([path]) => path.includes('/directory?'))).toBe(false)
     const directory = wrapper.get('details.detail-directory')
     directory.element.setAttribute('open', '')
     await directory.trigger('toggle')
-    await vi.waitFor(() => expect(wrapper.find('.chapter-links a').exists()).toBe(true))
-    expect(wrapper.get('.chapter-links a').attributes('href')).toBe('/read/42?c=1')
-    await wrapper.get('.directory-pages button').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.chapter-links a').text()).toBe('第 51 章'))
-    expect(wrapper.get('.chapter-links a').attributes('href')).toBe('/read/42?c=51')
-    await wrapper.get('.directory-pages button').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.chapter-links a').text()).toBe('第一章'))
-    expect(fetch.mock.calls.filter(([path]) => path.includes('/chapters?')).every(([path]) => path.includes('limit=50'))).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find('[role=option]').exists()).toBe(true))
+    expect(wrapper.get('[role=option]').text()).toContain('第一章')
+    expect(wrapper.find('[aria-selected=true]').exists()).toBe(false)
+    await wrapper.findAll('.directory-pages button').find(button => button.text() === '下一页')!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[role=option]').text()).toContain('第 101 章'))
+    expect(wrapper.get('.page-indicator').text()).toBe('第 2 / 2 页')
+    await wrapper.findAll('.directory-pages button').find(button => button.text() === '上一页')!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[role=option]').text()).toContain('第一章'))
+    await wrapper.get('[role=option]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/read/42?c=1'))
   } finally { wrapper.unmount() }
 })
 

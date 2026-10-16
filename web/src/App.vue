@@ -12,5 +12,4 @@ const reading = computed(() => route.path.startsWith('/read/'))
   <main id="main" :class="{ page: !reading }" tabindex="-1">
     <RouterView />
   </main>
-  <footer v-if="!reading" class="site-footer">个人书房</footer>
 </template>

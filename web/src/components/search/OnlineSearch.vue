@@ -12,7 +12,7 @@ function created(value: Job) { void router.push({ path: '/search', query: { job:
 </script>
 
 <template>
-  <header class="search-heading">
+  <header class="page-heading search-heading">
     <div><h1>在线找书</h1><p class="muted">在书源中搜索，找到后收进自己的书房。</p></div>
     <RouterLink class="text-button" to="/manage?tab=sources">管理书源</RouterLink>
   </header>
@@ -24,6 +24,5 @@ function created(value: Job) { void router.push({ path: '/search', query: { job:
 </template>
 
 <style scoped>
-.search-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 20px; }
-.search-heading h1 { font-size: 28px; margin: 0; }.search-heading p { font-size: 14px; margin-bottom: 0; }
+.search-heading p { font-size: 14px; margin-bottom: 0; }
 </style>

@@ -37,11 +37,15 @@ it('starts with all holdings and submits filters together with a fresh page', as
     expect(initial.get('minScore')).toBe('0'); expect(initial.get('onlyContent')).toBe('0')
     const calls = fetch.mock.calls.length
     await wrapper.get('#catalog-search').setValue(' 星 ')
+    expect(wrapper.get('.filters-toggle').attributes('aria-expanded')).toBe('false')
+    await wrapper.get('.filters-toggle').trigger('click')
+    expect(wrapper.get('#catalog-advanced').isVisible()).toBe(true)
     await wrapper.get('#catalog-sort').setValue('words')
     await wrapper.get('#catalog-words').setValue('500001,1000000')
     expect(fetch).toHaveBeenCalledTimes(calls)
     await wrapper.get('form').trigger('submit')
     await vi.waitFor(() => expect(router.currentRoute.value.query.search).toBe('星'))
+    expect(wrapper.get('.filters-toggle').attributes('aria-expanded')).toBe('false')
     expect(router.currentRoute.value.query.page).toBeUndefined()
     const last = params(fetch.mock.calls.at(-1)![0])
     expect(last.get('page')).toBe('1'); expect(last.get('sortBy')).toBe('words')
@@ -86,6 +90,7 @@ it('resets an unapplied draft even when the URL is already at its defaults', asy
   const { wrapper } = await render()
   try {
     await wrapper.get('#catalog-search').setValue('尚未提交')
+    await wrapper.get('.filters-toggle').trigger('click')
     await wrapper.get('.submit-actions .text-button').trigger('click')
     expect((wrapper.get('#catalog-search').element as HTMLInputElement).value).toBe('')
     expect((wrapper.get('#catalog-min-score').element as HTMLInputElement).value).toBe('0')
@@ -98,6 +103,7 @@ it('clears the old subcategory when selecting a different main category', async 
   const { wrapper, router } = await render('/library?tag1=奇幻&tag2=仙侠')
   try {
     await vi.waitFor(() => expect(wrapper.get('#catalog-tag1').text()).toContain('科幻'))
+    await wrapper.get('.filters-toggle').trigger('click')
     await wrapper.get('#catalog-tag1').setValue('科幻')
     expect((wrapper.get('#catalog-tag2').element as HTMLSelectElement).value).toBe('')
     expect(wrapper.get('#catalog-tag2').text()).not.toContain('仙侠')

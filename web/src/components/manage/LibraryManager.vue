@@ -25,10 +25,10 @@ async function covers() { const result = await action.run<{ jobs: Job[] }>('/api
 </script>
 
 <template>
-  <header class="page-heading"><p class="eyebrow">整理我的藏书</p><h1>书库管理</h1><p class="muted">补全书目信息，收录新的作品，查看导入和封面任务。</p></header>
+  <header class="page-heading"><div><h1>书库管理</h1><p class="muted">整理藏书、导入作品与管理书源。</p></div></header>
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <template v-if="data && action.error.value?.status !== 401">
-    <nav class="manage-tabs" aria-label="管理功能"><RouterLink v-for="(label, key) in { books: '书目', import: '导入 TXT', collect: '网络采集', sources: '我的书源', jobs: '任务记录' }" :key="key" :to="{ path: '/manage', query: { tab: key } }" :aria-current="tab === key ? 'page' : undefined">{{ label }}</RouterLink></nav>
+    <nav class="section-tabs manage-tabs" aria-label="管理功能"><RouterLink v-for="(label, key) in { books: '书目', import: '导入 TXT', collect: '网络采集', sources: '我的书源', jobs: '任务记录' }" :key="key" :to="{ path: '/manage', query: { tab: key } }" :aria-current="tab === key ? 'page' : undefined">{{ label }}</RouterLink></nav>
     <ManagedCatalog v-if="tab === 'books'" @created="created" />
     <ImportForm v-else-if="tab === 'import'" :key="path" :initial-path="path" @created="created" />
     <CollectForm v-else-if="tab === 'collect'" @created="created" />

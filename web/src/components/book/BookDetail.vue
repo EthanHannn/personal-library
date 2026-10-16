@@ -34,7 +34,7 @@ function voted(vote: VoteSummary) {
     <BookIntroduction :intro="data.book.intro" />
     <details v-if="data.book.hasContent" class="detail-directory" @toggle="directoryOpen = ($event.target as HTMLDetailsElement).open">
       <summary><span>目录</span><span class="muted">{{ data.book.chapterCount.toLocaleString() }} 章</span></summary>
-      <BookDirectory v-if="directoryOpen" :book-id="data.book.id" />
+      <BookDirectory v-if="directoryOpen" :book-id="data.book.id" :current="data.progress?.chapterIdx ?? 0" :total="data.book.chapterCount" />
     </details>
     <CoverRequest :book-id="data.book.id" :has-cover="!!data.book.coverUrl" />
     <BookVote :key="data.book.id" :summary="data.vote" @change="voted" />

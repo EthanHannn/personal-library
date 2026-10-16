@@ -19,6 +19,13 @@ defineProps<{ entries: CollectionEntry[] }>()
 </template>
 
 <style scoped>
-.continue-section { margin-top: 44px; }.continue-list { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }.continue-card { display: flex; height: 100%; gap: 18px; padding: 22px; border: 1px solid var(--line); background: var(--paper); border-radius: 14px; text-decoration: none; }.continue-card:hover { border-color: var(--green); }.continue-cover { width: 52px; flex-shrink: 0; }.continue-copy { min-width: 0; }.continue-copy h3 { margin: 0; font: 700 21px/1.5 var(--serif); overflow-wrap: anywhere; }.continue-copy p { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.8; }.continue-copy .continue-position { color: var(--ochre); }.continue-copy span { display: block; font-size: 13px; margin-top: 12px; }.continue-empty { border: 1px dashed var(--line); padding: 24px; border-radius: 14px; font-size: 14px; color: var(--muted); line-height: 1.8; }
-@media (max-width: 900px) { .continue-list { grid-template-columns: minmax(0, 1fr); }.continue-cover { width: 48px; } }
+.continue-section { margin-top: var(--space-section); }
+.continue-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+.continue-card { display: flex; height: 100%; gap: 16px; padding: 18px; border: 1px solid var(--line); background: var(--paper); border-radius: var(--radius); text-decoration: none; }
+.continue-cover { width: 48px; flex-shrink: 0; }.continue-copy { min-width: 0; flex: 1; }
+.continue-copy h3 { margin: 0; font: 650 18px/1.5 var(--serif); overflow-wrap: anywhere; }
+.continue-copy p { margin: 5px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.continue-copy .continue-position { color: var(--ochre); }.continue-copy span { display: block; font-size: 13px; margin-top: 8px; }
+.continue-empty { border: 1px dashed var(--line); padding: 20px; border-radius: var(--radius); font-size: 14px; color: var(--muted); line-height: 1.7; }.continue-empty p { margin: 0 0 8px; }
+@media (max-width: 600px) { .continue-list { grid-template-columns: minmax(0, 1fr); }.continue-card { padding: 16px; } }
 </style>

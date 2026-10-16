@@ -1,0 +1,29 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' }>()
+const paths = {
+  home: ['m3 10 9-7 9 7', 'M5 9v11h5v-6h4v6h5V9'],
+  library: ['M4 4h4v16H4z', 'M10 4h4v16h-4z', 'm17 4 4 15-4 1-4-15'],
+  shelf: ['M5 4h14v17l-7-4-7 4z'],
+  search: ['M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0', 'm17 17 4 4'],
+  user: ['M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0', 'M4 21v-2a8 6 0 0 1 16 0v2'],
+  'arrow-left': ['m10 5-7 7 7 7', 'M3 12h18'],
+  'chevron-left': ['m15 5-7 7 7 7'],
+  'chevron-right': ['m9 5 7 7-7 7'],
+  close: ['m6 6 12 12', 'M18 6 6 18'],
+  filter: ['M4 6h16M7 12h10M10 18h4'],
+  locate: ['M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0', 'M12 2v4m0 12v4M2 12h4m12 0h4'],
+  list: ['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
+  settings: ['M4 6h16M4 18h16M8 3v6m8 6v6'],
+  headphones: ['M4 14v-3a8 8 0 0 1 16 0v3', 'M4 12h3v8H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2', 'M20 12h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2'],
+}
+const strokes = computed(() => paths[props.name])
+</script>
+
+<template>
+  <svg class="app-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path v-for="(path, index) in strokes" :key="index" :d="path" /></svg>
+</template>
+
+<style scoped>
+.app-icon { width: 20px; height: 20px; flex: 0 0 auto; }
+</style>

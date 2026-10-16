@@ -13,7 +13,7 @@ const home: HomeData = { stats: { books: 120, readable: 60, authors: 80, categor
 
 it('opens recent reading without forcing the server chapter over a newer local position', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response(home)))
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: HomeDashboard }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: HomeDashboard }, { path: '/:pathMatch(.*)*', component: { template: '<p>其他页面</p>' } }] })
   await router.push('/'); await router.isReady()
   const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
   try {
@@ -23,18 +23,18 @@ it('opens recent reading without forcing the server chapter over a newer local p
     await wrapper.get('button[aria-label="下一本精选"]').trigger('click')
     expect(wrapper.get('h1').text()).toBe('第二本')
     expect(wrapper.get('.featured-actions a').attributes('href')).toBe('/read/43')
-    expect(wrapper.text()).toContain('8 张仙草票')
+    expect(wrapper.get('.featured').text()).toContain('8.5 分')
   } finally { wrapper.unmount() }
 })
 
 it('keeps navigation useful when no book is eligible for a homepage recommendation', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response({ ...home, featured: [], highRated: [], latest: [], reading: [] })))
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: HomeDashboard }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: HomeDashboard }, { path: '/:pathMatch(.*)*', component: { template: '<p>其他页面</p>' } }] })
   await router.push('/'); await router.isReady()
   const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
   try {
     await vi.waitFor(() => expect(wrapper.text()).toContain('还没有阅读记录'))
-    expect(wrapper.get('h1').text()).toBe('个人书房')
+    expect(wrapper.get('h1').text()).toBe('挑一本，慢慢读')
     expect(wrapper.find('a[href="/library"]').exists()).toBe(true)
     expect(wrapper.find('a[href^="/read/"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('第一本')

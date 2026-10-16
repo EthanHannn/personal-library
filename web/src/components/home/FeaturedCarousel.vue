@@ -2,7 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import type { FeaturedBook } from '../../api'
 import BookCover from '../book/BookCover.vue'
-
+import AppIcon from '../ui/AppIcon.vue'
 const props = defineProps<{ books: FeaturedBook[] }>()
 const selected = shallowRef(0)
 const book = computed(() => props.books[selected.value])
@@ -12,22 +12,49 @@ function step(delta: number) { selected.value = (selected.value + delta + props.
 
 <template>
   <section class="featured" aria-label="书房精选" aria-roledescription="轮播">
-    <div class="featured-main">
-      <div class="featured-copy" aria-live="polite" aria-atomic="true">
-        <p class="featured-kicker">书房精选</p>
-        <template v-if="book"><h1 class="featured-title">{{ book.title }}</h1><p class="featured-author">{{ book.author }} · {{ book.tag1 }}<template v-if="book.tag2"> / {{ book.tag2 }}</template></p><p class="featured-intro">{{ book.intro || '打开书页，开始一段新的阅读。' }}</p><p class="featured-rating"><strong>{{ book.score.toFixed(1) }}</strong> 分<span>{{ book.xiancaoCount.toLocaleString() }} 张仙草票</span></p><div class="featured-actions"><RouterLink class="button" :to="`/read/${book.id}`">打开阅读</RouterLink><RouterLink class="featured-detail" :to="`/book/${book.id}`">查看书目 →</RouterLink></div></template>
-        <template v-else><h1 class="featured-title">个人书房</h1><p class="featured-intro">从馆藏中挑一本想读的书，或回到自己的书架。</p><RouterLink class="button" to="/library">浏览书库</RouterLink></template>
+    <header class="featured-heading">
+      <span class="featured-kicker">书房精选</span>
+      <div v-if="books.length > 1" class="featured-controls"><button class="icon-button" aria-label="上一本精选" @click="step(-1)"><AppIcon name="chevron-left" /></button><span>{{ selected + 1 }} / {{ books.length }}</span><button class="icon-button" aria-label="下一本精选" @click="step(1)"><AppIcon name="chevron-right" /></button></div>
+    </header>
+    <div class="featured-main" aria-live="polite" aria-atomic="true">
+      <div class="featured-copy">
+        <template v-if="book">
+          <h1 class="featured-title">{{ book.title }}</h1>
+          <p class="featured-author">{{ book.author }}<span v-if="book.tag1"> · {{ book.tag1 }}</span></p>
+          <p class="featured-intro">{{ book.intro || '打开书页，开始一段新的阅读。' }}</p>
+          <p class="featured-rating"><strong>{{ book.score.toFixed(1) }}</strong> 分</p>
+        </template>
+        <template v-else><h1 class="featured-title">挑一本，慢慢读</h1><p class="featured-intro">从书库中找一本想读的书。</p></template>
       </div>
-      <div v-if="book" class="featured-cover"><BookCover :title="book.title" :src="book.coverUrl" /></div>
+      <RouterLink v-if="book" class="featured-cover" :to="'/book/' + book.id" :aria-label="'查看《' + book.title + '》详情'"><BookCover :title="book.title" :src="book.coverUrl" eager /></RouterLink>
     </div>
-    <div v-if="books.length > 1" class="featured-footer">
-      <div v-if="books.length > 1" class="featured-controls"><button aria-label="上一本精选" @click="step(-1)">←</button><span>{{ selected + 1 }} / {{ books.length }}</span><button aria-label="下一本精选" @click="step(1)">→</button></div>
+    <div class="featured-actions">
+      <template v-if="book"><RouterLink class="button" :to="'/read/' + book.id">打开阅读</RouterLink><RouterLink class="featured-detail" :to="'/book/' + book.id">作品详情<AppIcon name="chevron-right" /></RouterLink></template>
+      <RouterLink v-else class="button" to="/library">浏览书库</RouterLink>
     </div>
   </section>
 </template>
 
 <style scoped>
-.featured { background: #294e42; color: #e6eee8; border-radius: 24px; overflow: hidden; }.featured-main { display: flex; align-items: center; gap: 50px; padding: 40px 48px; min-height: 360px; }.featured-copy { flex: 1; min-width: 0; }.featured-kicker { color: #efb69d; font-size: 13px; font-weight: 600; letter-spacing: .16em; }.featured-title { color: var(--paper); font-size: clamp(30px, 4vw, 44px); margin-top: 18px; }.featured-author { font-size: 14px; line-height: 1.7; }.featured-intro { max-width: 42em; font-size: 14px; line-height: 1.9; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; min-height: 5.7em; }.featured-cover { width: 160px; flex-shrink: 0; padding: 12px; background: #fffdf8; border-radius: 8px; transform: rotate(4deg); }.featured-cover :deep(.book-cover) { min-height: 185px; }.featured-rating { display: flex; align-items: baseline; gap: 6px; color: #efb69d; font-size: 13px; }.featured-rating strong { font-family: var(--serif); font-size: 30px; }.featured-rating span { margin-left: 18px; color: #e6eee8; }.featured-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; margin-top: 22px; }.featured .button { background: #fffdf8; color: #263e35; border-color: #fffdf8; font-weight: 600; }.featured-detail { color: #fffdf8; min-height: 44px; display: flex; align-items: center; font-size: 14px; }.featured-footer { display: flex; align-items: center; justify-content: flex-end; gap: 20px; padding: 12px 48px; border-top: 1px solid #547266; }.featured-controls { display: flex; align-items: center; gap: 16px; font-size: 13px; white-space: nowrap; }.featured-controls button { color: #fffdf8; background: transparent; border: 1px solid #8da698; border-radius: 50%; height: 44px; width: 44px; }
-@media (max-width: 700px) { .featured-main { gap: 22px; padding: 26px; }.featured-cover { width: 105px; padding: 8px; }.featured-cover :deep(.book-cover) { min-height: 130px; }.featured-footer { padding: 10px 26px; }.featured-title { font-size: 30px; }.featured-intro { -webkit-line-clamp: 4; min-height: auto; } }
-@media (max-width: 440px) { .featured { border-radius: 16px; }.featured-main { padding: 22px; min-height: 0; }.featured-cover { display: none; }.featured-controls { margin-left: auto; }.featured-footer { padding: 10px 22px; }.featured-rating span { margin-left: 10px; } }
+.featured { background: var(--green); color: #e7eee7; border-radius: var(--radius); padding: 16px 32px 28px; }
+.featured-heading { display: flex; justify-content: space-between; align-items: center; min-height: 44px; margin-bottom: 16px; }
+.featured-kicker { color: #c5d6c6; font-size: 12px; }
+.featured-controls { display: flex; align-items: center; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: #d1ddd3; }
+.featured-controls .icon-button:hover { background: #ffffff15; }
+.featured-controls .app-icon { width: 17px; height: 17px; }
+.featured-main { display: flex; align-items: flex-start; gap: 32px; }
+.featured-copy { flex: 1; min-width: 0; }
+.featured-title { color: #fff; font: 700 clamp(24px, 3vw, 36px)/1.4 var(--serif); margin: 0; }
+.featured-author { margin: 10px 0; font-size: 13px; color: #cddbcf; line-height: 1.7; }
+.featured-intro { max-width: 48em; font-size: 14px; line-height: 1.8; margin: 12px 0 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.featured-cover { width: 110px; flex: 0 0 auto; text-decoration: none; border-radius: 6px; box-shadow: 0 8px 18px #0003; }
+.featured-rating { margin: 12px 0 0; font-size: 11px; color: #e7c299; }.featured-rating strong { font-size: 18px; }
+.featured-actions { display: flex; align-items: center; gap: 20px; margin-top: 20px; }
+.featured .button { background: #f1f5ed; color: var(--green); border-color: #f1f5ed; }
+.featured-detail { display: inline-flex; align-items: center; gap: 4px; color: #eef4eb; min-height: 44px; font-size: 13px; text-decoration: none; }
+.featured-detail .app-icon { width: 14px; height: 14px; }
+@media (max-width: 600px) {
+  .featured { padding: 8px 20px 20px; }.featured-heading { margin-bottom: 12px; }.featured-main { gap: 16px; }.featured-cover { width: 78px; }.featured-title { font-size: 24px; }.featured-author { font-size: 12px; margin: 8px 0; }.featured-intro { -webkit-line-clamp: 2; font-size: 13px; margin-top: 8px; }.featured-actions { margin-top: 16px; }
+}
+@media (max-width: 360px) { .featured { padding-inline: 16px; }.featured-cover { width: 64px; }.featured-title { font-size: 22px; } }
 </style>

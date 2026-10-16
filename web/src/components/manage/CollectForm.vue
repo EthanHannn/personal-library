@@ -25,7 +25,7 @@ async function submit() {
 <template>
   <RequestStatus :pending="loading" :error="loadError" @retry="reload" />
   <section v-if="data && error?.status !== 401">
-    <div class="manage-actions collect-modes"><button class="button secondary" :aria-pressed="mode === 'url'" @click="mode = 'url'">作品链接</button><button class="button secondary" :aria-pressed="mode === 'search'" @click="mode = 'search'">多源搜书</button></div>
+    <div class="section-tabs collect-modes" role="group" aria-label="找书方式"><button :aria-pressed="mode === 'search'" @click="mode = 'search'">多源搜书</button><button :aria-pressed="mode === 'url'" @click="mode = 'url'">作品链接</button></div>
     <SourceSearchForm v-if="mode === 'search'" :sources="data.sources" @created="emit('created', $event)" />
     <form v-else class="manage-form" @submit.prevent="submit">
       <h2>网络采集</h2><p class="muted">选择书源并填写作品链接，采集书目、目录和正文。完成后检查预览，再确认加入本地书库。</p>
@@ -40,7 +40,3 @@ async function submit() {
   </section>
   <RequestStatus :pending="false" :error="error" @retry="submit" />
 </template>
-
-<style scoped>
-.collect-modes [aria-pressed="true"] { background: var(--green); color: var(--paper); border-color: var(--green); }
-</style>
