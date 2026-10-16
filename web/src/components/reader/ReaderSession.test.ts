@@ -1,10 +1,24 @@
-import { mount } from '@vue/test-utils'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import ReaderSession from './ReaderSession.vue'
 import { position, reading, response } from '../../test/fixtures'
 import { updateLocal } from '../../reader/localProgress'
+
+async function expectQuietRestore(wrapper: VueWrapper) {
+  expect(wrapper.find('.reader-toolbar [role="status"]').exists()).toBe(false)
+  expect(wrapper.text()).not.toMatch(/进度已恢复|进度已同步|等待同步|尚未同步/)
+  await wrapper.findAll('button').find(button => button.text() === '设置')!.trigger('click')
+  const details = wrapper.get('details.progress-details')
+  expect((details.element as HTMLDetailsElement).open).toBe(false)
+  expect(details.find('p').exists()).toBe(false)
+  ;(details.element as HTMLDetailsElement).open = true
+  await details.trigger('toggle')
+  await vi.waitFor(() => expect(details.text()).toContain('进度已恢复'))
+  await wrapper.get('button[aria-label="关闭"]').trigger('click')
+  expect(wrapper.text()).not.toContain('进度已恢复')
+}
 
 it('updates the deep link to the chosen conflict position so a refresh keeps the chosen chapter', async () => {
   localStorage.setItem('zx_reading_302', JSON.stringify({ chapterIdx: 1, percent: 0.8, pending: true }))
@@ -23,7 +37,7 @@ it('updates the deep link to the chosen conflict position so a refresh keeps the
   await vi.waitFor(() => expect(router.currentRoute.value.query.c).toBe('2'))
   await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
   expect(wrapper.find('.conflict-actions').exists()).toBe(false)
-  await vi.waitFor(() => expect(wrapper.text()).toContain('进度已恢复'))
+  await expectQuietRestore(wrapper)
   wrapper.unmount()
   // Leaving deliberately flushes local progress. Let that durable operation
   // finish before the test environment removes its network mock.
@@ -47,7 +61,7 @@ it('retries a pending local position after a network failure without replacing i
   await vi.waitFor(() => expect(wrapper.text()).toContain('测试网络中断'))
   await wrapper.findAll('button').find(button => button.text() === '重试恢复')!.trigger('click')
   await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
-  await vi.waitFor(() => expect(wrapper.text()).toContain('进度已恢复'))
+  await expectQuietRestore(wrapper)
   expect(attempts).toBe(2)
   wrapper.unmount()
   await vi.waitFor(async () => {

@@ -16,6 +16,7 @@ import ReaderViewport from './ReaderViewport.vue'
 import ReaderDialog from './ReaderDialog.vue'
 import ChapterDrawer from './ChapterDrawer.vue'
 import ReaderSettings from './ReaderSettings.vue'
+import ReaderProgressDetails from './ReaderProgressDetails.vue'
 import TtsControls from './TtsControls.vue'
 
 const props = defineProps<{ bookId: number }>()
@@ -174,13 +175,16 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="reader-session" :style="prefs.style.value">
-    <ReaderToolbar :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false" :loading="loader.loading.value" :blocked="blocked" :message="progress.message.value" :speaking="tts.status.value === 'playing'" @navigate="navigate" @panel="panel = $event" @retry="progress.flush()" />
+    <ReaderToolbar :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false" :blocked="blocked" :speaking="tts.status.value === 'playing'" @navigate="navigate" @panel="panel = $event" />
     <ReaderNotice :book-id="bookId" :expired="progress.expired.value" :taken="progress.taken.value" :storage-unavailable="progress.storageError.value" :conflict="progress.conflict.value" :recovery="recovery" :error="loader.error.value" @choose="choose" @restart="restart" @retry="open" />
     <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :loading="loader.loading.value" @position="progress.capture" @visible="visibleIndex = $event" @more="more" />
     <div v-else class="reader-empty" role="status">{{ loader.loading.value ? '正在翻开书页…' : '请选择章节或恢复阅读位置' }}</div>
     <ReaderDialog v-if="panel" :title="panelTitle" :directory="panel === 'directory'" @close="panel = null">
       <ChapterDrawer v-if="panel === 'directory'" :book-id="bookId" :current="chapter" :total="loader.state.value?.book.chapterCount ?? 0" @navigate="navigate" />
-      <ReaderSettings v-else-if="panel === 'settings'" :preferences="prefs.preferences.value" :warning="prefs.warning.value" @update="settings" />
+      <template v-else-if="panel === 'settings'">
+        <ReaderSettings :preferences="prefs.preferences.value" :warning="prefs.warning.value" @update="settings" />
+        <ReaderProgressDetails :message="progress.message.value" :syncing="progress.syncing.value" :can-retry="!blocked && !progress.storageError.value && !!(progress.local.value?.draft || progress.local.value?.pending)" @retry="progress.flush()" />
+      </template>
       <TtsControls v-else :supported="tts.supported.value" :voices="tts.voices.value" :status="tts.status.value" :preferences="prefs.preferences.value" :index="tts.currentIndex.value" :total="paragraphs.length" :error="tts.error.value" @toggle="tts.toggle(visibleIndex)" @stop="tts.stop" @previous="tts.start(tts.currentIndex.value - 1)" @next="tts.start(tts.currentIndex.value + 1)" @update="prefs.update({ ...prefs.preferences.value, ...$event })" />
     </ReaderDialog>
   </section>

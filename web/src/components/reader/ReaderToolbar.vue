@@ -2,8 +2,8 @@
 import type { ContentBlock } from '../../api'
 import AppIcon from '../ui/AppIcon.vue'
 
-defineProps<{ book: ContentBlock['book'] | null; bookId: number; chapter: number; previous: number | null; next: number | null; loading: boolean; blocked: boolean; inShelf: boolean; message: string; speaking: boolean }>()
-const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory' | 'settings' | 'tts']; retry: [] }>()
+defineProps<{ book: ContentBlock['book'] | null; bookId: number; chapter: number; previous: number | null; next: number | null; blocked: boolean; inShelf: boolean; speaking: boolean }>()
+const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory' | 'settings' | 'tts'] }>()
 </script>
 
 <template>
@@ -13,7 +13,6 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
       <div class="reader-book"><strong>{{ book?.title ?? '正在打开书页…' }}</strong><span class="reader-muted">{{ book?.author }}<template v-if="inShelf"> · 已在书架</template></span></div>
       <span class="reader-count">{{ chapter }} / {{ book?.chapterCount ?? '—' }}</span>
     </div>
-    <div class="reader-sync" role="status">{{ loading ? '正在打开章节…' : message }}<button v-if="message.includes('重试')" class="reader-retry" @click="emit('retry')">重试同步</button></div>
   </header>
   <nav class="reader-navigation" aria-label="阅读操作">
     <button class="reader-control" :disabled="previous === null || blocked" @click="previous !== null && emit('navigate', previous)"><AppIcon name="chevron-left" /><span>上一章</span></button>
@@ -33,8 +32,6 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
 .reader-book strong { font-family: var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-book span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-count { white-space: nowrap; font-size: 12px; color: var(--reader-muted); font-variant-numeric: tabular-nums; }
-.reader-sync { color: var(--reader-muted); font-size: 11px; line-height: 18px; min-height: 18px; margin-top: 4px; text-align: right; }
-.reader-retry { margin-left: 10px; min-height: 44px; border: 0; background: none; color: var(--reader-accent); text-decoration: underline; }
 .reader-navigation { order: 10; display: grid; grid-template-columns: repeat(5, minmax(0, 120px)); justify-content: center; gap: 8px; padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--reader-border); background: var(--reader-paper); flex-shrink: 0; }
 .reader-control { display: flex; gap: 7px; align-items: center; justify-content: center; min-height: 48px; padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--reader-text); font-size: 13px; }
 .reader-control:hover:not(:disabled) { background: var(--reader-soft); }
