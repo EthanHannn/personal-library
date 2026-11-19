@@ -47,6 +47,31 @@ it('updates the deep link to the chosen conflict position so a refresh keeps the
   })
 })
 
+it('turns the reader into a Word document for work mode and leaves with Escape', async () => {
+  const originalTitle = document.title
+  vi.stubGlobal('fetch', vi.fn(async (_path: string, options?: RequestInit) => {
+    if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 1, updatedAt: 124 } })
+    return response({ ...reading(1), progress: null })
+  }))
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) }] })
+  await router.push('/read/304'); await router.isReady()
+  const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
+  await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+  await wrapper.findAll('button').find(button => button.text() === '设置')!.trigger('click')
+  await wrapper.get('input[aria-label="搬砖模式"]').setValue(true)
+  await vi.waitFor(() => expect(wrapper.find('.work-chrome').exists()).toBe(true))
+  expect(wrapper.get('.wm-filename').text()).toContain('工作总结.docx')
+  expect(wrapper.get('.work-doc-title').text()).toContain('工作总结')
+  expect(wrapper.get('.work-status').text()).toContain('字数：')
+  expect(document.title).toContain('工作总结.docx - Word')
+  await wrapper.get('button[aria-label="关闭"]').trigger('click')
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await vi.waitFor(() => expect(wrapper.find('.work-chrome').exists()).toBe(false))
+  expect(wrapper.find('.reader-toolbar').exists()).toBe(true)
+  expect(document.title).toBe(originalTitle)
+  wrapper.unmount()
+})
+
 it('retries a pending local position after a network failure without replacing it with the server opening', async () => {
   localStorage.setItem('zx_reading_303', JSON.stringify({ chapterIdx: 2, percent: 0.5, pending: true }))
   let attempts = 0

@@ -4,10 +4,11 @@ import type { Position } from '../../api'
 import { positionAt } from '../../reader/text'
 import type { Paragraph } from '../../reader/text'
 
-const props = defineProps<{ paragraphs: Paragraph[]; title: string; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; loading: boolean }>()
+const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; loading: boolean }>()
 const emit = defineEmits<{ position: [position: Position]; more: []; visible: [index: number] }>()
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
 const restoring = shallowRef(false)
+const paperFontSize = computed(() => props.variant === 'work' ? Math.min(18, Math.max(14, Math.round(props.fontSize * 0.82))) : props.fontSize)
 const headingParagraph = computed(() => {
   const first = props.paragraphs[0]
   return first && first.start === 0 && first.block.blockStart === first.block.chapterStart && first.text.replace(/\r$/, '') === props.title ? first : null
@@ -117,15 +118,20 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div ref="scroller" class="reader-scroll" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report">
-    <article class="reader-paper" :class="{ colorized: colorize }" :style="{ fontSize: `${fontSize}px` }">
-      <header class="reader-chapter-heading"><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ title }}</h1></header>
+  <div ref="scroller" class="reader-scroll" :class="{ 'work-canvas': variant === 'work' }" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report">
+    <article class="reader-paper" :class="{ colorized: colorize && variant !== 'work', 'work-page': variant === 'work' }" :style="{ fontSize: `${paperFontSize}px` }">
+      <div v-if="variant === 'work'" class="work-doc-head">
+        <p class="work-doc-kicker">综合管理部 · 内部资料</p>
+        <div class="work-doc-title">{{ documentTitle }}</div>
+        <p class="work-doc-meta">{{ documentMeta }}</p>
+      </div>
+      <header class="reader-chapter-heading" :class="{ 'work-section-heading': variant === 'work' }"><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ heading ?? title }}</h1></header>
       <p v-for="{ paragraph, index } in bodyParagraphs" :key="paragraph.id" :data-paragraph="paragraph.id" class="reader-paragraph" :class="{ speaking: highlight === index }">
         <span v-for="(token, tokenIndex) in paragraph.tokens" :key="tokenIndex" :class="`token-${token.kind}`">{{ token.text }}</span>
       </p>
       <div class="reader-block-end">
-        <button v-if="hasMore" class="reader-button" :disabled="loading" @click="emit('more')">{{ loading ? '正在加载…' : '继续本章' }}</button>
-        <p v-else class="reader-muted">本章结束</p>
+        <button v-if="hasMore" class="reader-button" :disabled="loading" @click="emit('more')">{{ loading ? '正在加载…' : variant === 'work' ? '继续阅读' : '继续本章' }}</button>
+        <p v-else class="reader-muted">{{ variant === 'work' ? '—— 本节完 ——' : '本章结束' }}</p>
       </div>
     </article>
   </div>
@@ -141,5 +147,20 @@ onBeforeUnmount(() => clearTimeout(timer))
 .reader-paper ::selection { color: var(--reader-paper); background: var(--reader-accent); }
 .reader-block-end { text-align: center; margin-top: 40px; font: 14px var(--sans); }
 .colorized .token-quote { color: var(--reader-quote); }.colorized .token-bracket { color: var(--reader-bracket); }.colorized .token-punctuation { color: var(--reader-punctuation); }.colorized .token-marker { color: var(--reader-marker); }.colorized .token-number { color: var(--reader-number); }.colorized .token-english { color: var(--reader-english); }
+
+/* 搬砖模式：Word 白纸页面 */
+.reader-scroll.work-canvas { padding: 28px 24px 72px; background: #e6e6e6; scrollbar-color: #b9b9b9 #e6e6e6; }
+.reader-paper.work-page { width: min(816px, 100%); max-width: 816px; min-height: 1056px; padding: 84px 96px 96px; background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); font-family: 'Times New Roman', 'SimSun', '宋体', serif; line-height: 1.75; color: #1f1f1f; }
+.work-doc-head { margin: 0 0 30px; text-align: center; }
+.work-doc-kicker { margin: 0 0 8px; color: #8c8c8c; font: 11px 'Microsoft YaHei', 'PingFang SC', sans-serif; letter-spacing: 3px; }
+.work-doc-title { color: #171717; font: 700 24px/1.55 'Microsoft YaHei', '黑体', 'SimHei', sans-serif; letter-spacing: 2px; }
+.work-doc-meta { margin: 10px 0 0; padding-bottom: 16px; border-bottom: 1px solid #dcdcdc; color: #7b7b7b; font: 12px 'Microsoft YaHei', 'PingFang SC', sans-serif; }
+.work-section-heading { margin-bottom: 18px; padding-bottom: 0; border-bottom: 0; }
+.work-page .reader-chapter-title { color: #171717; font: 700 17px/1.7 'Microsoft YaHei', '黑体', 'SimHei', sans-serif; }
+.work-page .reader-paragraph { margin-bottom: .6em; line-height: 1.8; text-align: justify; }
+.work-page ::selection { color: #fff; background: #2b579a; }
+.work-page .reader-block-end { margin-top: 34px; color: #9a9a9a; font: 12px 'Microsoft YaHei', sans-serif; }
+.work-page .reader-block-end .reader-button { min-height: 32px; padding: 4px 14px; border-color: #d5d5d5; background: #f4f4f4; color: #555; font: 12px 'Microsoft YaHei', sans-serif; }
+@media (max-width: 760px) { .reader-scroll.work-canvas { padding: 14px 8px 40px; } .reader-paper.work-page { min-height: 0; padding: 44px 28px 60px; } .work-doc-title { font-size: 20px; } }
 @media (max-width: 600px) { .reader-paper { padding: 30px 22px 60px; } }
 </style>

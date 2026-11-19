@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' }>()
+const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' }>()
 const paths = {
   home: ['m3 10 9-7 9 7', 'M5 9v11h5v-6h4v6h5V9'],
   library: ['M4 4h4v16H4z', 'M10 4h4v16h-4z', 'm17 4 4 15-4 1-4-15'],
@@ -16,6 +16,7 @@ const paths = {
   list: ['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
   settings: ['M4 6h16M4 18h16M8 3v6m8 6v6'],
   headphones: ['M4 14v-3a8 8 0 0 1 16 0v3', 'M4 12h3v8H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2', 'M20 12h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2'],
+  briefcase: ['M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2', 'M3 7h18v13H3z', 'M3 12h18'],
 }
 const strokes = computed(() => paths[props.name])
 </script>

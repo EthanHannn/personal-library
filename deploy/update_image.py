@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 ROOT = Path("/opt/personal-library")
 NAME = "personal-library"
-OLD_REVISION = "c6e0739912bccff7d6344dee1b81279f0eac93f1"
+OLD_REVISION = "4d5aac7089b2b7a809a0e24fcd165686ece562b5"
 ENV = {
     "PORTAL_ALLOWED_USER": "owner",
     "LIBRARY_PUBLIC_URL": "https://library.private.xuexikuaile.fun",
