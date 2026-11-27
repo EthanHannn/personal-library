@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import release
+import update_image
 
 
 class ReleaseTests(unittest.TestCase):
@@ -88,6 +89,87 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(nginx.read_text(encoding="utf-8"), "original")
             self.assertFalse(marker.exists())
             self.assertTrue(state["rolledBack"])
+
+    def test_update_image_restores_db_backup_when_health_fails_after_migrate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            data = root / "data"
+            data.mkdir()
+            db_path = data / "library.db"
+            with closing(sqlite3.connect(db_path)) as conn:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)")
+                conn.execute("INSERT INTO schema_migrations VALUES (5)")
+                conn.execute("CREATE TABLE comments(id TEXT PRIMARY KEY)")
+                conn.commit()
+            archive = root / "image.tar"
+            archive.write_bytes(b"fake-image-tar")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            new_rev = "b" * 40
+            container_state = {"rev": update_image.OLD_REVISION}
+
+            def fake_run(*args, capture=False):
+                if args[:2] == ("docker", "ps"):
+                    return "new-cid"
+                if "migrate" in args:
+                    with closing(sqlite3.connect(db_path)) as conn:
+                        conn.execute("DROP TABLE comments")
+                        conn.execute("INSERT INTO schema_migrations VALUES (6)")
+                        conn.commit()
+                    return ""
+                if args[:2] == ("docker", "run") and "-d" in args:
+                    container_state["rev"] = new_rev
+                    return ""
+                if args[:2] == ("docker", "rename") and args[3] == update_image.NAME:
+                    container_state["rev"] = update_image.OLD_REVISION
+                    return ""
+                return ""
+
+            def fake_inspect(target):
+                if target == update_image.NAME:
+                    return {
+                        "State": {"Running": True, "Health": {"Status": "healthy"}},
+                        "Config": {
+                            "Labels": {"org.opencontainers.image.revision": container_state["rev"]},
+                            "Env": [f"{k}={v}" for k, v in update_image.ENV.items()],
+                        },
+                        "HostConfig": {"PortBindings": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "6870"}]}},
+                        "Mounts": [
+                            {"Destination": "/data/library", "Source": str(data), "RW": True},
+                            {"Destination": "/data/novels", "Source": "/opt/zhixuan-library/novels", "RW": False},
+                        ],
+                    }
+                return {"Config": {"Labels": {"org.opencontainers.image.revision": new_rev}}}
+
+            health_calls = 0
+
+            def fake_healthy():
+                nonlocal health_calls
+                health_calls += 1
+                if health_calls == 1:
+                    raise RuntimeError("unhealthy")
+
+            with patch.object(update_image, "ROOT", root), \
+                 patch.object(update_image, "run", side_effect=fake_run), \
+                 patch.object(update_image, "inspect", side_effect=fake_inspect), \
+                 patch.object(update_image, "healthy", side_effect=fake_healthy):
+                with self.assertRaises(RuntimeError):
+                    update_image.update(archive, digest, new_rev)
+
+            self.assertFalse(archive.exists())
+            self.assertEqual(update_image.schema_version(db_path), 5)
+            with closing(sqlite3.connect(db_path)) as conn:
+                journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
+                comments_tbl = conn.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='comments'").fetchone()[0]
+            self.assertEqual(journal, "wal")
+            self.assertEqual(comments_tbl, 1)
+            reports = list((root / "reports").glob("image-update-*.json"))
+            self.assertEqual(len(reports), 1)
+            report = json.loads(reports[0].read_text(encoding="utf-8"))
+            self.assertEqual(report["state"], "failed")
+            self.assertEqual(report["rollback"], "prior container and database healthy")
+            self.assertEqual(report["schemaBefore"], 5)
+            self.assertEqual(report["schemaAfter"], 6)
 
 
 if __name__ == "__main__":

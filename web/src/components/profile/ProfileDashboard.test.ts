@@ -20,7 +20,7 @@ it('shows personal records and keeps a filter in the URL while applying local re
   try {
     await vi.waitFor(() => expect(wrapper.text()).toContain('我的藏书'))
     expect(wrapper.find('a[href="/book/42"]').exists()).toBe(true)
-    await wrapper.get('select').setValue('KUCAO')
+    await wrapper.findAll('[aria-label="筛选评价"] button').find(b => b.text() === '枯草')!.trigger('click')
     await vi.waitFor(() => expect(wrapper.text()).toContain('还没有这一档评价'))
     expect(router.currentRoute.value.query.type).toBe('KUCAO')
     expect(wrapper.text()).not.toContain('我的藏书')

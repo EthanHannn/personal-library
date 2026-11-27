@@ -34,10 +34,6 @@ var mappings = []mapping{
 	{"shelf", "bookshelf_entries", "id,userId,bookId,CAST(addedAt AS TEXT),CAST(updatedAt AS TEXT)", "1", "shelf_entries", "id,reader_id,book_id,added_at,updated_at", "INSERT INTO shelf_entries VALUES(?,?,?,?,?)", []int{3, 4}},
 	{"progress", "reading_progress", "id,userId,bookId,chapterIdx,CAST(percent AS REAL),CAST(updatedAt AS TEXT)", "1", "reading_progress", "id,reader_id,book_id,chapter_idx,percent,updated_at", "INSERT INTO reading_progress(id,reader_id,book_id,chapter_idx,percent,updated_at) VALUES(?,?,?,?,?,?)", []int{5}},
 	{"votes", "votes", "id,type,userId,bookId,CAST(createdAt AS TEXT)", "1", "votes", "id,type,reader_id,book_id,created_at", "INSERT INTO votes(id,type,reader_id,book_id,created_at,imported_type) VALUES(?1,?2,?3,?4,?5,?2)", []int{4}},
-	{"comments", "comments", "id,content,userId,bookId,likeCount,dislikeCount,CAST(createdAt AS TEXT),CAST(updatedAt AS TEXT)", "1", "comments", "id,content,reader_id,book_id,like_count,dislike_count,created_at,updated_at", "INSERT INTO comments(id,content,reader_id,book_id,like_count,dislike_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", []int{6, 7}},
-	// Replies can precede their parents in the source. Resolve them only after
-	// all comment rows exist, keeping FK enforcement enabled throughout.
-	{"replies", "comments", "id,parentId", "parentId IS NOT NULL", "comments WHERE parent_id IS NOT NULL", "id,parent_id", "UPDATE comments SET parent_id=?2 WHERE id=?1", nil},
 }
 
 func (m mapping) normalize(values []any) error {

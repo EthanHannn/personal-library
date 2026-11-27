@@ -17,7 +17,10 @@ async function act(name: string) { if (await action.run(`/api/v1/manage/jobs/${e
 <template>
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <article v-if="data && action.error.value?.status !== 401" class="job-detail">
-    <div class="section-heading"><h2>{{ jobNames[data.kind] }} · {{ jobStates[data.status] }}</h2><button class="text-button" @click="reload">刷新状态</button></div>
+    <div class="section-heading">
+      <h2>{{ jobNames[data.kind] }} <span class="badge" :class="data.status === 'completed' ? 'badge-accent' : data.status === 'failed' ? 'badge-danger' : data.status === 'review' ? 'badge-warm' : 'badge-muted'">{{ jobStates[data.status] }}</span></h2>
+      <button class="text-button" @click="reload">刷新状态</button>
+    </div>
     <p v-if="data.message && data.message !== 'confirm'" role="status">{{ data.message }}</p>
     <p v-if="data.nextAt > Date.now()" class="muted">可继续时间：{{ new Date(data.nextAt).toLocaleString('zh-CN') }}</p>
     <p v-if="data.result.planned" class="muted">已采集 {{ data.result.downloaded }} / {{ data.result.planned }} 章。</p>
@@ -55,6 +58,14 @@ async function act(name: string) { if (await action.run(`/api/v1/manage/jobs/${e
 </template>
 
 <style scoped>
-.import-cover { width: 120px; max-height: 180px; object-fit: contain; border-radius: 6px; }
-.job-detail { margin: 24px 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); overflow-wrap: anywhere; }.job-detail h2 { font-size: 18px; }.job-detail h3 { font: 650 20px/1.5 var(--serif); }.job-detail h3 span { font: 14px var(--sans); }.job-detail li,.job-detail p { line-height: 1.9; }.job-detail ol,.job-detail ul { padding-left: 24px; }.preview-warnings { color: var(--ochre); }.job-detail .manage-actions { margin-top: 20px; }@media(max-width:450px) { .job-detail { padding: 18px; } }
+.import-cover { width: 120px; max-height: 180px; object-fit: contain; border-radius: 8px; box-shadow: var(--shadow-card); }
+.job-detail { margin: 24px 0; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-card); overflow-wrap: anywhere; }
+.job-detail h2 { font-size: 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.job-detail h3 { font: 650 20px/1.5 var(--serif); }
+.job-detail h3 span { font: 14px var(--sans); }
+.job-detail li, .job-detail p { line-height: 1.9; }
+.job-detail ol, .job-detail ul { padding-left: 24px; }
+.preview-warnings { color: var(--warn-ink); }
+.job-detail .manage-actions { margin-top: 20px; }
+@media (max-width: 450px) { .job-detail { padding: 18px 16px; } }
 </style>

@@ -89,8 +89,6 @@ func verify(ctx context.Context, source *sql.Tx, target *storage.Database, r *re
 		{"chapter versions", `SELECT count(*) FROM chapters WHERE content_version<>1`},
 		{"vote baselines", `SELECT count(*) FROM votes WHERE imported_type IS NOT type`},
 		{"progress references", `SELECT count(*) FROM reading_progress p WHERE NOT EXISTS (SELECT 1 FROM chapters c WHERE c.book_id=p.book_id AND c.content_version=1 AND c.idx=p.chapter_idx)`},
-		{"cross-book replies", `SELECT count(*) FROM comments c JOIN comments p ON c.parent_id=p.id WHERE c.book_id<>p.book_id`},
-		{"reply cycles", `WITH RECURSIVE ancestry(id,parent) AS (SELECT id,parent_id FROM comments WHERE parent_id IS NOT NULL UNION SELECT a.id,c.parent_id FROM ancestry a JOIN comments c ON c.id=a.parent WHERE c.parent_id IS NOT NULL) SELECT count(*) FROM ancestry WHERE id=parent`},
 	}
 	for _, check := range checks {
 		var n int64

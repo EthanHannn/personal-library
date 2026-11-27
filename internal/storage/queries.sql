@@ -13,7 +13,7 @@ SELECT CAST(COALESCE(sum((type='XIANCAO')-COALESCE(imported_type='XIANCAO',0)),0
        CAST(COALESCE(sum((type='GANCAO')-COALESCE(imported_type='GANCAO',0)),0) AS INTEGER) AS gancao,
        CAST(COALESCE(sum((type='KUCAO')-COALESCE(imported_type='KUCAO',0)),0) AS INTEGER) AS kucao,
        CAST(COALESCE(sum((type='DUCAO')-COALESCE(imported_type='DUCAO',0)),0) AS INTEGER) AS ducao,
-       CAST(COALESCE(sum(type NOT IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO')
+       CAST(COALESCE(sum((type<>'' AND type NOT IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO'))
          OR COALESCE(imported_type NOT IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO'),0)),0) AS INTEGER) AS invalid
 FROM votes WHERE book_id=sqlc.arg(book_id);
 
@@ -22,10 +22,16 @@ INSERT INTO votes(id,type,reader_id,book_id,created_at) VALUES(?,?,?,?,?)
 ON CONFLICT(reader_id,book_id) DO UPDATE SET type=excluded.type
 WHERE votes.type<>excluded.type;
 
+-- name: ClearImportedVote :exec
+UPDATE votes SET type='' WHERE reader_id=? AND book_id=? AND imported_type IS NOT NULL;
+
+-- name: DeleteUnimportedVote :exec
+DELETE FROM votes WHERE reader_id=? AND book_id=? AND imported_type IS NULL;
+
 -- name: ListBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, s.score
+       b.has_content, s.score, s.popularity
 FROM books b JOIN rating_snapshots s ON s.book_id = b.id
 WHERE b.status = 'APPROVED' AND b.id > sqlc.arg(after_id)
 ORDER BY b.id LIMIT sqlc.arg(page_limit);
@@ -33,7 +39,7 @@ ORDER BY b.id LIMIT sqlc.arg(page_limit);
 -- name: BookDetail :one
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, s.score, b.intro
+       b.has_content, s.score, s.popularity, b.intro
 FROM books b JOIN rating_snapshots s ON s.book_id = b.id
 WHERE b.id = ? AND b.status = 'APPROVED';
 
@@ -122,7 +128,7 @@ SELECT
 -- name: ShelfWindow :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 s.id AS entry_id, s.added_at, b.id, b.title, b.author, b.tag1, b.tag2,
-       b.word_count, b.chapter_count, b.has_content, r.score,
+       b.word_count, b.chapter_count, b.has_content, r.score, r.popularity,
        CAST(coalesce(p.chapter_idx,0) AS INTEGER) AS progress_chapter,
        CAST(coalesce(p.percent,0) AS REAL) AS progress_percent,
        CAST(coalesce(p.updated_at,0) AS INTEGER) AS progress_at
@@ -137,7 +143,7 @@ ORDER BY s.added_at DESC, s.id ASC LIMIT sqlc.arg(page_limit);
 -- name: ReadingWindow :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 p.id AS entry_id, p.updated_at, p.chapter_idx, p.percent,
-       b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count, b.has_content, r.score,
+       b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count, b.has_content, r.score, r.popularity,
        CAST(EXISTS(SELECT 1 FROM shelf_entries s WHERE s.book_id=b.id AND s.reader_id=p.reader_id) AS INTEGER) AS in_shelf
 FROM reading_progress p JOIN books b ON b.id=p.book_id
 JOIN rating_snapshots r ON r.book_id=b.id
@@ -155,26 +161,39 @@ FROM books WHERE status='APPROVED';
 -- name: FeaturedCandidates :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, r.score, r.xiancao_count, substr(b.intro,1,180) AS intro
+       b.has_content, r.score, r.popularity, r.xiancao_count, substr(b.intro,1,180) AS intro
 FROM rating_snapshots r JOIN books b ON b.id=r.book_id
 WHERE b.status='APPROVED' AND b.has_content=1 AND r.score>=7.5
-ORDER BY r.xiancao_count DESC, r.score DESC, b.id DESC LIMIT 30;
+ORDER BY (r.popularity>=10) DESC, r.xiancao_count DESC, r.score DESC, r.popularity DESC, b.id DESC LIMIT 30;
 
 -- name: HighRatedBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, r.score
+       b.has_content, r.score, r.popularity
 FROM rating_snapshots r JOIN books b ON b.id=r.book_id
 WHERE b.status='APPROVED' AND b.has_content=1 AND r.score>=7.5
-ORDER BY r.score DESC, b.id DESC LIMIT 6;
+ORDER BY (r.popularity>=10) DESC, r.score DESC, r.popularity DESC, b.id DESC LIMIT 6;
 
 -- name: LatestBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, r.score
+       b.has_content, r.score, r.popularity
 FROM books b JOIN rating_snapshots r ON r.book_id=b.id
 WHERE b.status='APPROVED' AND b.has_content=1 AND r.score>=7.5
 ORDER BY b.created_at DESC, b.id DESC LIMIT 6;
+
+-- name: TopReadableCategories :many
+SELECT tag1, count(*) AS total FROM books
+WHERE status='APPROVED' AND has_content=1 AND tag1<>''
+GROUP BY tag1 ORDER BY total DESC, tag1 ASC LIMIT sqlc.arg(page_limit);
+
+-- name: CategoryTopBooks :many
+SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
+b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
+       b.has_content, r.score, r.popularity
+FROM books b JOIN rating_snapshots r ON r.book_id=b.id
+WHERE b.status='APPROVED' AND b.has_content=1 AND b.tag1=sqlc.arg(tag1)
+ORDER BY (r.popularity>=10) DESC, r.score DESC, r.popularity DESC, b.id DESC LIMIT sqlc.arg(page_limit);
 
 -- Catalog queries touch only book metadata, never the chapter index or text.
 -- instr is a literal substring match, including Chinese single characters and
@@ -190,6 +209,7 @@ WHERE b.status='APPROVED'
   AND (sqlc.arg(tag1)='' OR b.tag1=sqlc.arg(tag1))
   AND (sqlc.arg(tag2)='' OR b.tag2=sqlc.arg(tag2))
   AND s.score>=sqlc.arg(min_score) AND s.score<=sqlc.arg(max_score)
+  AND s.popularity>=sqlc.arg(min_popularity)
   AND b.word_count>=sqlc.arg(min_words) AND b.word_count<=sqlc.arg(max_words)
   AND (sqlc.arg(only_content)=0 OR b.has_content=1);
 
@@ -208,6 +228,7 @@ WHERE b.status='APPROVED'
   AND (sqlc.arg(tag1)='' OR b.tag1=sqlc.arg(tag1))
   AND (sqlc.arg(tag2)='' OR b.tag2=sqlc.arg(tag2))
   AND s.score>=sqlc.arg(min_score) AND s.score<=sqlc.arg(max_score)
+  AND s.popularity>=sqlc.arg(min_popularity)
   AND b.word_count>=sqlc.arg(min_words) AND b.word_count<=sqlc.arg(max_words)
   AND (sqlc.arg(only_content)=0 OR b.has_content=1)
 ORDER BY CASE WHEN ordering.kind='score' THEN s.score END DESC,
@@ -228,7 +249,7 @@ GROUP BY tag1, tag2 ORDER BY tag1, total DESC, tag2;
 -- matches, and absent candidates remain an empty list instead of random books.
 -- name: RelatedBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
-b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score,
+b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score,s.popularity,
  CAST(CASE WHEN sqlc.arg(author)<>'' AND b.author=sqlc.arg(author) THEN 2 ELSE 1 END AS INTEGER) AS relevance,
  CAST(CASE WHEN sqlc.arg(words)>0 AND b.word_count>0 THEN abs(1.0*b.word_count/sqlc.arg(words)-1) ELSE 100 END AS REAL) AS distance
 FROM books b JOIN rating_snapshots s ON s.book_id=b.id
@@ -247,7 +268,7 @@ SELECT
 
 -- name: PersonalVoteWindow :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
-v.id AS entry_id, v.type, v.created_at, b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score
+v.id AS entry_id, v.type, v.created_at, b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score,s.popularity
 FROM votes v JOIN books b ON b.id=v.book_id JOIN rating_snapshots s ON s.book_id=b.id
 WHERE v.reader_id=sqlc.arg(reader_id) AND b.status='APPROVED'
  AND v.type IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO')

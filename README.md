@@ -26,7 +26,7 @@ go test -tags release ./...
 
 GB18030 解码与旧版镜像的 `TextDecoder` 对齐（Node 20.20.2 / ICU 78.2），补齐 Go 解码库缺少的私用区和新版标点映射。测试包含 63,360 组双字节/BMP 四字节序列的独立参考哈希、补充平面字符、分块与随机输入。`tools/m0/encoding-reference.mjs` 可在旧版运行时重新生成参考；更改解码规则时须更新内容版本。
 
-正文 API 保留原始解码文本，界面将重复的首行章名合并到标题展示。阅读器支持目录、按号跳章、邻章预取、六套主题、字号、彩色正文和浏览器 TTS，以及本机暂存、服务端保存与冲突选择。
+正文 API 保留原始解码文本，界面将重复的首行章名合并到标题展示。阅读器支持目录、按号跳章、邻章预取、六套主题、字号、彩色正文、浏览器 TTS 和搬砖模式（Word 文档外观），以及本机暂存、服务端保存与冲突选择。
 
 ## 正式服务与静态应用
 
@@ -44,7 +44,7 @@ go run ./cmd/library serve --db .local/m1/library.db --novels .local/m0/novels -
 
 `POST /api/v1/manage/uploads` 接收 multipart 的 `metadata` JSON、`txt` 文件及可选 `cover` 文件。metadata 包含书目、encoding、可选 bookId、textSha256/coverSha256；可选 chapters 使用 `{idx,title,start,end}` 的连续原文件字节偏移并必须绑定 TXT 散列。novel-forge 还提供 source 完整性信息，部分正文保留提示。返回标准 import 任务，沿用 `/api/v1/manage/jobs/{id}` 和 `/{id}/confirm`；`GET /api/v1/manage/jobs/{id}/cover` 提供认证封面预览。上传文件使用不可变内容标识，重传返回原任务/回执，确认前再次核对文件。
 
-上传专用请求允许最多 30 分钟，普通 API 仍保持 5 秒预算。公开部署还需使用 personal-portal 的专用认证上传路由，单独设置 523 MiB 总请求上限并关闭请求缓冲；其他路由沿用原上限。2026-10-16 该功能先在本地实现、验证，尚未发布生产，不需要 schema 迁移。
+上传专用请求允许最多 30 分钟，普通 API 仍保持 5 秒预算。公开部署还需使用 personal-portal 的专用认证上传路由，单独设置 523 MiB 总请求上限并关闭请求缓冲；其他路由沿用原上限。2026-10-16 已部署 `personal-library:release-4b3893aa030b` 及门户专用路由，无新 schema 迁移。正式 Linux 镜像的 TXT＋封面、17 秒慢速与幂等重试已验证；真实小说按用户同意经运维入口和服务器回环 API 入库，目录/正文/封面回读通过。公网 HTTPS 的真实 SSO 登录上传正向流程尚未新增验收。
 
 `--covers` 和 `--collected` 默认分别为数据库同级的 `covers/`、`collected/`，随可写数据目录持久化。旧封面复制到新封面根目录，保留 `real/` 等子目录。采集内容通过保留路径前缀 `_collected/` 读取，原小说根目录不能占用该名称。单 worker 顺序处理持久任务，可取消、重试及恢复；默认网络请求间隔为 5 秒，自定义书源可配置 1–60 秒，验证页和 403/429 会触发 6 小时来源冷却。起点付费章不采集，部分正文会明确标记；浏览器采集工具生成的 TXT 可经同一导入流程处理。取消任务保留暂存文件，暂不自动清理。
 

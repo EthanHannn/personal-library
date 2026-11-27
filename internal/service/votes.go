@@ -25,9 +25,19 @@ func (a voteAPI) vote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var result storage.VoteSummary
-	if r.Method == http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
 		result, err = a.store.VoteSummary(r.Context(), a.readerID, id)
-	} else {
+	case http.MethodDelete:
+		var body map[string]json.RawMessage
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		var trailing any
+		if dec.Decode(&body) != nil || body == nil || len(body) != 0 || dec.Decode(&trailing) != io.EOF {
+			gateway.Error(w, 400, "invalid_vote", "取消评价请求格式无效")
+			return
+		}
+		result, err = a.store.ClearVote(r.Context(), a.readerID, id)
+	default:
 		var body struct {
 			Type storage.VoteType `json:"type"`
 		}

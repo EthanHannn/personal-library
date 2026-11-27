@@ -119,7 +119,7 @@ func Import(ctx context.Context, o Options) (report Report, result error) {
 	if dummy != 1 {
 		return report, fmt.Errorf("legacy default-reader is missing; reader merging is never implicit")
 	}
-	for _, name := range []string{"users", "books", "chapters", "bookshelf_entries", "reading_progress", "votes", "comments"} {
+	for _, name := range []string{"users", "books", "chapters", "bookshelf_entries", "reading_progress", "votes"} {
 		if err := snapshot.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT rowid FROM "+name+" WHERE rowid<=0 LIMIT 1)").Scan(&dummy); err != nil {
 			return report, err
 		}
@@ -254,7 +254,7 @@ func initialize(ctx context.Context, target *storage.Database, o Options, report
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	for _, table := range []string{"readers", "books", "files", "chapters", "shelf_entries", "reading_progress", "votes", "comments", "covers", "book_contents", "rating_snapshots"} {
+	for _, table := range []string{"readers", "books", "files", "chapters", "shelf_entries", "reading_progress", "votes", "covers", "book_contents", "rating_snapshots"} {
 		var n int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM "+table+" LIMIT 1)").Scan(&n); err != nil {
 			return err

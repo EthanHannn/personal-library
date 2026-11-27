@@ -131,20 +131,17 @@ func TestResumablePersonalDataMigration(t *testing.T) {
 	if err := db.Ready(ctx, "stranger"); err == nil {
 		t.Fatal("wrong portal mapping")
 	}
-	var id, parent, content, original string
+	var id, original string
 	var percent float64
-	var stamp, total, files, books, rows int64
+	var stamp, total, files, books, rows, commentTables int64
 	if err := db.Read.QueryRow(`SELECT reader_id,percent,updated_at FROM reading_progress WHERE id='progress'`).Scan(&id, &percent, &stamp); err != nil {
 		t.Fatal(err)
 	}
 	if id != "default-reader" || percent != 0.625 || stamp != 1791849600123 {
 		t.Fatalf("progress %s %f %d", id, percent, stamp)
 	}
-	if err := db.Read.QueryRow(`SELECT parent_id,content FROM comments WHERE id='reply'`).Scan(&parent, &content); err != nil {
-		t.Fatal(err)
-	}
-	if parent != "parent" || content != "回复😀" {
-		t.Fatal("reply changed")
+	if err := db.Read.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='comments'`).Scan(&commentTables); err != nil || commentTables != 0 {
+		t.Fatalf("comments table remained: %d %v", commentTables, err)
 	}
 	if err := db.Read.QueryRow(`SELECT total_score FROM rating_snapshots WHERE book_id=42`).Scan(&total); err != nil || total != 750 {
 		t.Fatal("vote totals changed", err)
@@ -237,9 +234,6 @@ func TestInvalidSourcesNeverBecomeReady(t *testing.T) {
 		"duplicate chapter":      `UPDATE chapters SET idx=1 WHERE id=20;`,
 		"missing file":           `UPDATE books SET filePath='missing.txt' WHERE id=42;`,
 		"bad date":               `UPDATE users SET createdAt='not-a-date';`,
-		"missing parent":         `UPDATE comments SET parentId='missing' WHERE id='reply';`,
-		"cycle":                  `UPDATE comments SET parentId='reply' WHERE id='parent';`,
-		"cross-book reply":       `UPDATE comments SET bookId=88 WHERE id='reply';`,
 		"missing default reader": `DELETE FROM users WHERE id='default-reader';`,
 	} {
 		t.Run(name, func(t *testing.T) {

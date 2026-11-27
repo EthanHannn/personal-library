@@ -191,10 +191,59 @@ func TestCollectionAuthorizationValidationAndHome(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &home) != nil {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if home.Stats.Books != 1 || home.Stats.Readable != 1 || len(home.Featured) != 1 || home.Featured[0].XiancaoCount != 1 || len(home.HighRated) != 1 || len(home.Latest) != 1 || len(home.Reading) != 0 {
+	if home.Stats.Books != 1 || home.Stats.Readable != 1 || len(home.Featured) != 1 || home.Featured[0].XiancaoCount != 1 || len(home.HighRated) != 1 || len(home.Latest) != 1 || len(home.Reading) != 0 || len(home.Recommended) != 0 || len(home.CategoryPicks) != 1 || home.CategoryPicks[0].Name != "分类" {
 		t.Fatal("home counts or approval filters", home)
 	}
 	if w := call(h, "GET", "/bookshelf?view=reading", "owner"); w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") {
 		t.Fatal("shelf deep link did not serve app")
+	}
+}
+
+func TestHomeRecommendationsAndCategoryPicks(t *testing.T) {
+	h, db := serviceFixture(t)
+	for _, b := range []struct {
+		id                        int
+		title, author, tag1, tag2 string
+		score                     float64
+		popularity                int
+	}{
+		{201, "已读书", "常读作者", "奇幻", "仙侠", 9.0, 50},
+		{202, "同作者新作", "常读作者", "奇幻", "仙侠", 8.8, 40},
+		{203, "同标签佳作", "其他作者", "奇幻", "仙侠", 8.5, 30},
+		{204, "毒草避坑书", "差评作者", "科幻", "星际", 9.2, 60},
+		{205, "星际续作", "差评作者", "科幻", "星际", 9.0, 40},
+		{206, "书架已收藏", "常读作者", "奇幻", "仙侠", 9.1, 80},
+	} {
+		if _, err := db.Write.Exec(`INSERT INTO books(id,title,author,tag1,tag2,size,intro,status,word_count,chapter_count,has_content,created_at,updated_at) VALUES(?,?,?,?,?,'','','APPROVED',10000,10,1,100,100)`, b.id, b.title, b.author, b.tag1, b.tag2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Write.Exec(`INSERT INTO rating_snapshots VALUES(?,?,0,?,0,0,0,0,0)`, b.id, b.popularity, b.score); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Write.Exec(`
+INSERT INTO reading_progress(id,reader_id,book_id,chapter_idx,percent,updated_at) VALUES('rp-201','default-reader',201,1,0.5,9000);
+INSERT INTO shelf_entries VALUES('sh-206','default-reader',206,8000,8000);
+INSERT INTO votes VALUES('v-204','DUCAO',NULL,'default-reader',204,7000);`); err != nil {
+		t.Fatal(err)
+	}
+	var home homeResponse
+	w := call(h, "GET", "/api/v1/home", "owner")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &home) != nil {
+		t.Fatalf("home: %d %s", w.Code, w.Body.String())
+	}
+	if len(home.Recommended) < 2 {
+		t.Fatalf("expected personalized recommendations, got %+v", home.Recommended)
+	}
+	for _, rec := range home.Recommended {
+		if rec.ID == 201 || rec.ID == 206 || rec.ID == 204 || rec.ID == 205 {
+			t.Fatalf("excluded or negative book recommended: %+v", rec)
+		}
+	}
+	if home.Recommended[0].ID != 202 || !strings.Contains(home.Recommended[0].Reason, "常读作者") {
+		t.Fatalf("expected same-author top match, got %+v", home.Recommended[0])
+	}
+	if len(home.CategoryPicks) < 2 {
+		t.Fatalf("expected category picks, got %+v", home.CategoryPicks)
 	}
 }

@@ -11,7 +11,7 @@ const { data } = useRequest<Identity>('/api/v1/me')
 <template>
   <header class="site-header">
     <div class="header-inner">
-      <RouterLink class="brand" to="/" aria-label="书房首页"><img :src="logo" width="44" height="44" alt="" /></RouterLink>
+      <RouterLink class="brand" to="/" aria-label="书房首页"><img :src="logo" width="38" height="38" alt="" /><span class="brand-name">个人书房</span></RouterLink>
       <SiteNavigation />
       <a v-if="data" class="portal-link" :href="data.portalUrl"><AppIcon name="arrow-left" /><span>返回门户</span></a>
     </div>
@@ -19,11 +19,25 @@ const { data } = useRequest<Identity>('/api/v1/me')
 </template>
 
 <style scoped>
-.site-header { border-bottom: 1px solid var(--line); background: var(--paper); }
-.header-inner { max-width: 1180px; margin: auto; padding: 10px 28px; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
-.brand { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; flex: 0 0 auto; }
-.brand img { display: block; width: 44px; height: 44px; object-fit: contain; }
-.portal-link { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; white-space: nowrap; text-decoration: none; font-size: 13px; }
+.site-header {
+  position: sticky; top: 0; z-index: 15;
+  border-bottom: 1px solid var(--line);
+  background: rgba(247, 246, 242, .88);
+  backdrop-filter: blur(12px);
+}
+.header-inner { max-width: 1120px; margin: auto; padding: 10px 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; flex: 0 0 auto; text-decoration: none; color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.1px; }
+.brand img { display: block; width: 38px; height: 38px; object-fit: contain; border-radius: 9px; }
+.portal-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px; border-radius: 10px;
+  color: var(--muted); white-space: nowrap; text-decoration: none; font-size: 13px; font-weight: 500;
+  transition: color .15s, background-color .15s;
+}
+.portal-link:hover { color: var(--accent); background: var(--accent-soft); }
 .portal-link .app-icon { width: 16px; height: 16px; }
-@media (max-width: 760px) { .header-inner { padding: 4px 16px; padding-top: max(4px, env(safe-area-inset-top)); }.brand { height: 44px; }.brand img { width: 40px; height: 40px; } }
+@media (max-width: 760px) {
+  .header-inner { padding: 4px 16px; padding-top: max(4px, env(safe-area-inset-top)); }
+  .brand-name { display: none; }
+  .brand img { width: 38px; height: 38px; }
+}
 </style>

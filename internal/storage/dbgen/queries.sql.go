@@ -37,7 +37,7 @@ func (q *Queries) AddToShelf(ctx context.Context, arg AddToShelfParams) error {
 const bookDetail = `-- name: BookDetail :one
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, s.score, b.intro
+       b.has_content, s.score, s.popularity, b.intro
 FROM books b JOIN rating_snapshots s ON s.book_id = b.id
 WHERE b.id = ? AND b.status = 'APPROVED'
 `
@@ -53,6 +53,7 @@ type BookDetailRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 	Intro        string
 }
 
@@ -70,6 +71,7 @@ func (q *Queries) BookDetail(ctx context.Context, id int64) (BookDetailRow, erro
 		&i.ChapterCount,
 		&i.HasContent,
 		&i.Score,
+		&i.Popularity,
 		&i.Intro,
 	)
 	return i, err
@@ -111,7 +113,7 @@ func (q *Queries) CatalogCategories(ctx context.Context) ([]CatalogCategoriesRow
 }
 
 const catalogPage = `-- name: CatalogPage :many
-WITH ordering AS (SELECT CAST(?13 AS TEXT) AS kind)
+WITH ordering AS (SELECT CAST(?14 AS TEXT) AS kind)
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
        b.has_content, s.score, s.popularity, s.xiancao_count
@@ -123,8 +125,9 @@ WHERE b.status='APPROVED'
   AND (?4='' OR b.tag1=?4)
   AND (?5='' OR b.tag2=?5)
   AND s.score>=?6 AND s.score<=?7
-  AND b.word_count>=?8 AND b.word_count<=?9
-  AND (?10=0 OR b.has_content=1)
+  AND s.popularity>=?8
+  AND b.word_count>=?9 AND b.word_count<=?10
+  AND (?11=0 OR b.has_content=1)
 ORDER BY CASE WHEN ordering.kind='score' THEN s.score END DESC,
          CASE WHEN ordering.kind='xiancao' THEN s.xiancao_count END DESC,
          CASE WHEN ordering.kind='popularity' THEN s.popularity END DESC,
@@ -132,23 +135,24 @@ ORDER BY CASE WHEN ordering.kind='score' THEN s.score END DESC,
          CASE WHEN ordering.kind='words' THEN b.word_count END DESC,
          CASE WHEN ordering.kind='title' THEN b.title END ASC,
          b.id DESC
-LIMIT ?12 OFFSET ?11
+LIMIT ?13 OFFSET ?12
 `
 
 type CatalogPageParams struct {
-	Search      interface{}
-	Author      interface{}
-	Tag         interface{}
-	Tag1        interface{}
-	Tag2        interface{}
-	MinScore    float64
-	MaxScore    float64
-	MinWords    int64
-	MaxWords    int64
-	OnlyContent interface{}
-	PageOffset  int64
-	PageLimit   int64
-	SortBy      string
+	Search        interface{}
+	Author        interface{}
+	Tag           interface{}
+	Tag1          interface{}
+	Tag2          interface{}
+	MinScore      float64
+	MaxScore      float64
+	MinPopularity int64
+	MinWords      int64
+	MaxWords      int64
+	OnlyContent   interface{}
+	PageOffset    int64
+	PageLimit     int64
+	SortBy        string
 }
 
 type CatalogPageRow struct {
@@ -177,6 +181,7 @@ func (q *Queries) CatalogPage(ctx context.Context, arg CatalogPageParams) ([]Cat
 		arg.Tag2,
 		arg.MinScore,
 		arg.MaxScore,
+		arg.MinPopularity,
 		arg.MinWords,
 		arg.MaxWords,
 		arg.OnlyContent,
@@ -229,21 +234,23 @@ WHERE b.status='APPROVED'
   AND (?4='' OR b.tag1=?4)
   AND (?5='' OR b.tag2=?5)
   AND s.score>=?6 AND s.score<=?7
-  AND b.word_count>=?8 AND b.word_count<=?9
-  AND (?10=0 OR b.has_content=1)
+  AND s.popularity>=?8
+  AND b.word_count>=?9 AND b.word_count<=?10
+  AND (?11=0 OR b.has_content=1)
 `
 
 type CatalogStatsParams struct {
-	Search      interface{}
-	Author      interface{}
-	Tag         interface{}
-	Tag1        interface{}
-	Tag2        interface{}
-	MinScore    float64
-	MaxScore    float64
-	MinWords    int64
-	MaxWords    int64
-	OnlyContent interface{}
+	Search        interface{}
+	Author        interface{}
+	Tag           interface{}
+	Tag1          interface{}
+	Tag2          interface{}
+	MinScore      float64
+	MaxScore      float64
+	MinPopularity int64
+	MinWords      int64
+	MaxWords      int64
+	OnlyContent   interface{}
 }
 
 type CatalogStatsRow struct {
@@ -264,6 +271,7 @@ func (q *Queries) CatalogStats(ctx context.Context, arg CatalogStatsParams) (Cat
 		arg.Tag2,
 		arg.MinScore,
 		arg.MaxScore,
+		arg.MinPopularity,
 		arg.MinWords,
 		arg.MaxWords,
 		arg.OnlyContent,
@@ -271,6 +279,69 @@ func (q *Queries) CatalogStats(ctx context.Context, arg CatalogStatsParams) (Cat
 	var i CatalogStatsRow
 	err := row.Scan(&i.Total, &i.Authors, &i.Readable)
 	return i, err
+}
+
+const categoryTopBooks = `-- name: CategoryTopBooks :many
+SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
+b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
+       b.has_content, r.score, r.popularity
+FROM books b JOIN rating_snapshots r ON r.book_id=b.id
+WHERE b.status='APPROVED' AND b.has_content=1 AND b.tag1=?1
+ORDER BY (r.popularity>=10) DESC, r.score DESC, r.popularity DESC, b.id DESC LIMIT ?2
+`
+
+type CategoryTopBooksParams struct {
+	Tag1      string
+	PageLimit int64
+}
+
+type CategoryTopBooksRow struct {
+	HasCover     int64
+	ID           int64
+	Title        string
+	Author       string
+	Tag1         string
+	Tag2         string
+	WordCount    int64
+	ChapterCount int64
+	HasContent   int64
+	Score        float64
+	Popularity   int64
+}
+
+func (q *Queries) CategoryTopBooks(ctx context.Context, arg CategoryTopBooksParams) ([]CategoryTopBooksRow, error) {
+	rows, err := q.db.QueryContext(ctx, categoryTopBooks, arg.Tag1, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CategoryTopBooksRow{}
+	for rows.Next() {
+		var i CategoryTopBooksRow
+		if err := rows.Scan(
+			&i.HasCover,
+			&i.ID,
+			&i.Title,
+			&i.Author,
+			&i.Tag1,
+			&i.Tag2,
+			&i.WordCount,
+			&i.ChapterCount,
+			&i.HasContent,
+			&i.Score,
+			&i.Popularity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const chapterWindow = `-- name: ChapterWindow :many
@@ -314,6 +385,20 @@ func (q *Queries) ChapterWindow(ctx context.Context, arg ChapterWindowParams) ([
 	return items, nil
 }
 
+const clearImportedVote = `-- name: ClearImportedVote :exec
+UPDATE votes SET type='' WHERE reader_id=? AND book_id=? AND imported_type IS NOT NULL
+`
+
+type ClearImportedVoteParams struct {
+	ReaderID string
+	BookID   int64
+}
+
+func (q *Queries) ClearImportedVote(ctx context.Context, arg ClearImportedVoteParams) error {
+	_, err := q.db.ExecContext(ctx, clearImportedVote, arg.ReaderID, arg.BookID)
+	return err
+}
+
 const collectionCounts = `-- name: CollectionCounts :one
 SELECT
   (SELECT count(*) FROM shelf_entries s JOIN books b ON b.id=s.book_id
@@ -351,13 +436,27 @@ func (q *Queries) CurrentReader(ctx context.Context, portalUser sql.NullString) 
 	return i, err
 }
 
+const deleteUnimportedVote = `-- name: DeleteUnimportedVote :exec
+DELETE FROM votes WHERE reader_id=? AND book_id=? AND imported_type IS NULL
+`
+
+type DeleteUnimportedVoteParams struct {
+	ReaderID string
+	BookID   int64
+}
+
+func (q *Queries) DeleteUnimportedVote(ctx context.Context, arg DeleteUnimportedVoteParams) error {
+	_, err := q.db.ExecContext(ctx, deleteUnimportedVote, arg.ReaderID, arg.BookID)
+	return err
+}
+
 const featuredCandidates = `-- name: FeaturedCandidates :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, r.score, r.xiancao_count, substr(b.intro,1,180) AS intro
+       b.has_content, r.score, r.popularity, r.xiancao_count, substr(b.intro,1,180) AS intro
 FROM rating_snapshots r JOIN books b ON b.id=r.book_id
 WHERE b.status='APPROVED' AND b.has_content=1 AND r.score>=7.5
-ORDER BY r.xiancao_count DESC, r.score DESC, b.id DESC LIMIT 30
+ORDER BY (r.popularity>=10) DESC, r.xiancao_count DESC, r.score DESC, r.popularity DESC, b.id DESC LIMIT 30
 `
 
 type FeaturedCandidatesRow struct {
@@ -371,6 +470,7 @@ type FeaturedCandidatesRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 	XiancaoCount int64
 	Intro        string
 }
@@ -395,6 +495,7 @@ func (q *Queries) FeaturedCandidates(ctx context.Context) ([]FeaturedCandidatesR
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 			&i.XiancaoCount,
 			&i.Intro,
 		); err != nil {
@@ -414,10 +515,10 @@ func (q *Queries) FeaturedCandidates(ctx context.Context) ([]FeaturedCandidatesR
 const highRatedBooks = `-- name: HighRatedBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, r.score
+       b.has_content, r.score, r.popularity
 FROM rating_snapshots r JOIN books b ON b.id=r.book_id
 WHERE b.status='APPROVED' AND b.has_content=1 AND r.score>=7.5
-ORDER BY r.score DESC, b.id DESC LIMIT 6
+ORDER BY (r.popularity>=10) DESC, r.score DESC, r.popularity DESC, b.id DESC LIMIT 6
 `
 
 type HighRatedBooksRow struct {
@@ -431,6 +532,7 @@ type HighRatedBooksRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 }
 
 func (q *Queries) HighRatedBooks(ctx context.Context) ([]HighRatedBooksRow, error) {
@@ -453,6 +555,7 @@ func (q *Queries) HighRatedBooks(ctx context.Context) ([]HighRatedBooksRow, erro
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 		); err != nil {
 			return nil, err
 		}
@@ -512,7 +615,7 @@ func (q *Queries) InShelf(ctx context.Context, arg InShelfParams) (int64, error)
 const latestBooks = `-- name: LatestBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, r.score
+       b.has_content, r.score, r.popularity
 FROM books b JOIN rating_snapshots r ON r.book_id=b.id
 WHERE b.status='APPROVED' AND b.has_content=1 AND r.score>=7.5
 ORDER BY b.created_at DESC, b.id DESC LIMIT 6
@@ -529,6 +632,7 @@ type LatestBooksRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 }
 
 func (q *Queries) LatestBooks(ctx context.Context) ([]LatestBooksRow, error) {
@@ -551,6 +655,7 @@ func (q *Queries) LatestBooks(ctx context.Context) ([]LatestBooksRow, error) {
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 		); err != nil {
 			return nil, err
 		}
@@ -568,7 +673,7 @@ func (q *Queries) LatestBooks(ctx context.Context) ([]LatestBooksRow, error) {
 const listBooks = `-- name: ListBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count,
-       b.has_content, s.score
+       b.has_content, s.score, s.popularity
 FROM books b JOIN rating_snapshots s ON s.book_id = b.id
 WHERE b.status = 'APPROVED' AND b.id > ?1
 ORDER BY b.id LIMIT ?2
@@ -590,6 +695,7 @@ type ListBooksRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 }
 
 func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBooksRow, error) {
@@ -612,6 +718,7 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 		); err != nil {
 			return nil, err
 		}
@@ -628,7 +735,7 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 
 const personalVoteWindow = `-- name: PersonalVoteWindow :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
-v.id AS entry_id, v.type, v.created_at, b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score
+v.id AS entry_id, v.type, v.created_at, b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score,s.popularity
 FROM votes v JOIN books b ON b.id=v.book_id JOIN rating_snapshots s ON s.book_id=b.id
 WHERE v.reader_id=?1 AND b.status='APPROVED'
  AND v.type IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO')
@@ -660,6 +767,7 @@ type PersonalVoteWindowRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 }
 
 func (q *Queries) PersonalVoteWindow(ctx context.Context, arg PersonalVoteWindowParams) ([]PersonalVoteWindowRow, error) {
@@ -692,6 +800,7 @@ func (q *Queries) PersonalVoteWindow(ctx context.Context, arg PersonalVoteWindow
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 		); err != nil {
 			return nil, err
 		}
@@ -944,7 +1053,7 @@ func (q *Queries) ReadingProgress(ctx context.Context, arg ReadingProgressParams
 const readingWindow = `-- name: ReadingWindow :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 p.id AS entry_id, p.updated_at, p.chapter_idx, p.percent,
-       b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count, b.has_content, r.score,
+       b.id, b.title, b.author, b.tag1, b.tag2, b.word_count, b.chapter_count, b.has_content, r.score, r.popularity,
        CAST(EXISTS(SELECT 1 FROM shelf_entries s WHERE s.book_id=b.id AND s.reader_id=p.reader_id) AS INTEGER) AS in_shelf
 FROM reading_progress p JOIN books b ON b.id=p.book_id
 JOIN rating_snapshots r ON r.book_id=b.id
@@ -977,6 +1086,7 @@ type ReadingWindowRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 	InShelf      int64
 }
 
@@ -1010,6 +1120,7 @@ func (q *Queries) ReadingWindow(ctx context.Context, arg ReadingWindowParams) ([
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 			&i.InShelf,
 		); err != nil {
 			return nil, err
@@ -1027,7 +1138,7 @@ func (q *Queries) ReadingWindow(ctx context.Context, arg ReadingWindowParams) ([
 
 const relatedBooks = `-- name: RelatedBooks :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
-b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score,
+b.id,b.title,b.author,b.tag1,b.tag2,b.word_count,b.chapter_count,b.has_content,s.score,s.popularity,
  CAST(CASE WHEN ?1<>'' AND b.author=?1 THEN 2 ELSE 1 END AS INTEGER) AS relevance,
  CAST(CASE WHEN ?2>0 AND b.word_count>0 THEN abs(1.0*b.word_count/?2-1) ELSE 100 END AS REAL) AS distance
 FROM books b JOIN rating_snapshots s ON s.book_id=b.id
@@ -1060,6 +1171,7 @@ type RelatedBooksRow struct {
 	ChapterCount int64
 	HasContent   int64
 	Score        float64
+	Popularity   int64
 	Relevance    int64
 	Distance     float64
 }
@@ -1094,6 +1206,7 @@ func (q *Queries) RelatedBooks(ctx context.Context, arg RelatedBooksParams) ([]R
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 			&i.Relevance,
 			&i.Distance,
 		); err != nil {
@@ -1282,7 +1395,7 @@ func (q *Queries) SetVote(ctx context.Context, arg SetVoteParams) error {
 const shelfWindow = `-- name: ShelfWindow :many
 SELECT        CAST(EXISTS(SELECT 1 FROM cover_assets ca WHERE ca.book_id=b.id) OR EXISTS(SELECT 1 FROM covers cv WHERE cv.book_id=b.id AND cv.legacy_path LIKE '/covers/%' AND (cv.legacy_path LIKE '%.jpg' OR cv.legacy_path LIKE '%.jpeg' OR cv.legacy_path LIKE '%.png' OR cv.legacy_path LIKE '%.webp' OR cv.legacy_path LIKE '%.gif')) AS INTEGER) AS has_cover,
 s.id AS entry_id, s.added_at, b.id, b.title, b.author, b.tag1, b.tag2,
-       b.word_count, b.chapter_count, b.has_content, r.score,
+       b.word_count, b.chapter_count, b.has_content, r.score, r.popularity,
        CAST(coalesce(p.chapter_idx,0) AS INTEGER) AS progress_chapter,
        CAST(coalesce(p.percent,0) AS REAL) AS progress_percent,
        CAST(coalesce(p.updated_at,0) AS INTEGER) AS progress_at
@@ -1316,6 +1429,7 @@ type ShelfWindowRow struct {
 	ChapterCount    int64
 	HasContent      int64
 	Score           float64
+	Popularity      int64
 	ProgressChapter int64
 	ProgressPercent float64
 	ProgressAt      int64
@@ -1351,10 +1465,45 @@ func (q *Queries) ShelfWindow(ctx context.Context, arg ShelfWindowParams) ([]She
 			&i.ChapterCount,
 			&i.HasContent,
 			&i.Score,
+			&i.Popularity,
 			&i.ProgressChapter,
 			&i.ProgressPercent,
 			&i.ProgressAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const topReadableCategories = `-- name: TopReadableCategories :many
+SELECT tag1, count(*) AS total FROM books
+WHERE status='APPROVED' AND has_content=1 AND tag1<>''
+GROUP BY tag1 ORDER BY total DESC, tag1 ASC LIMIT ?1
+`
+
+type TopReadableCategoriesRow struct {
+	Tag1  string
+	Total int64
+}
+
+func (q *Queries) TopReadableCategories(ctx context.Context, pageLimit int64) ([]TopReadableCategoriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, topReadableCategories, pageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TopReadableCategoriesRow{}
+	for rows.Next() {
+		var i TopReadableCategoriesRow
+		if err := rows.Scan(&i.Tag1, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1374,7 +1523,7 @@ SELECT CAST(COALESCE(sum((type='XIANCAO')-COALESCE(imported_type='XIANCAO',0)),0
        CAST(COALESCE(sum((type='GANCAO')-COALESCE(imported_type='GANCAO',0)),0) AS INTEGER) AS gancao,
        CAST(COALESCE(sum((type='KUCAO')-COALESCE(imported_type='KUCAO',0)),0) AS INTEGER) AS kucao,
        CAST(COALESCE(sum((type='DUCAO')-COALESCE(imported_type='DUCAO',0)),0) AS INTEGER) AS ducao,
-       CAST(COALESCE(sum(type NOT IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO')
+       CAST(COALESCE(sum((type<>'' AND type NOT IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO'))
          OR COALESCE(imported_type NOT IN ('XIANCAO','LIANGCAO','GANCAO','KUCAO','DUCAO'),0)),0) AS INTEGER) AS invalid
 FROM votes WHERE book_id=?1
 `

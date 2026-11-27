@@ -17,7 +17,7 @@ onBeforeUnmount(() => dialog.value?.close())
 </template>
 
 <style scoped>
-.reader-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--reader-border); border-radius: var(--radius); padding: 0; background: var(--reader-paper); color: var(--reader-text); box-shadow: 0 20px 70px #0004; }
+.reader-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--reader-border); border-radius: var(--radius); padding: 0; background: var(--reader-paper); color: var(--reader-text); box-shadow: 0 20px 60px rgba(16, 24, 32, .25); }
 .reader-dialog[open] { display: flex; flex-direction: column; }
 .reader-dialog.is-directory { height: min(760px, calc(100dvh - 32px)); }
 .reader-dialog::backdrop { background: #10182088; }

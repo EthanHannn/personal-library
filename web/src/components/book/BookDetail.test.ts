@@ -68,12 +68,14 @@ it('saves all five choices on a book without text and restores the selection aft
   let selected: VoteType | null = null
   const fetch = vi.fn(async (_path: string, options?: RequestInit) => {
     if (options?.method === 'PUT') { selected = JSON.parse(options.body as string).type; return response(voting(selected)) }
+    if (options?.method === 'DELETE') { selected = null; return response(voting(null)) }
     return response(detail(selected))
   })
   vi.stubGlobal('fetch', fetch)
   const { wrapper } = await render()
   try {
     expect(wrapper.text()).toContain('尚未评价')
+    expect(wrapper.text()).toContain('2 人评')
     for (const label of ['仙草', '粮草', '干草', '枯草', '毒草']) {
       await wrapper.findAll('button').find(b => b.text().startsWith(label))!.trigger('click')
       await vi.waitFor(() => expect(wrapper.text()).toContain(`已保存为${label}`))
@@ -83,6 +85,15 @@ it('saves all five choices on a book without text and restores the selection aft
     }
     expect(fetch.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(5)
     expect(fetch.mock.calls.every(([path]) => !path.includes('/progress') && !path.includes('/comments'))).toBe(true)
+
+    await wrapper.get('button.vote-clear').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('已取消评价'))
+    expect(wrapper.text()).toContain('尚未评价')
+    expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(1)
+
+    await wrapper.findAll('button').find(b => b.text().startsWith('毒草'))!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('已保存为毒草'))
   } finally { wrapper.unmount() }
   const reopened = await render()
   try { expect(reopened.wrapper.get('[aria-pressed="true"]').text()).toContain('毒草') }

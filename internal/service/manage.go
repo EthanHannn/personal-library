@@ -180,6 +180,8 @@ func (a manageAPI) cover(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "cover", time.Time{}, f)
 }
 
+const realCoverPredicate = `(EXISTS(SELECT 1 FROM cover_assets WHERE book_id=b.id) OR EXISTS(SELECT 1 FROM covers WHERE book_id=b.id AND legacy_path LIKE '/covers/%' AND (legacy_path LIKE '%.jpg' OR legacy_path LIKE '%.jpeg' OR legacy_path LIKE '%.png' OR legacy_path LIKE '%.webp' OR legacy_path LIKE '%.gif')))`
+
 func (a manageAPI) coverBatch(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
@@ -188,7 +190,7 @@ func (a manageAPI) coverBatch(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	rows, err := a.store.DB.Read.QueryContext(r.Context(), `SELECT b.id FROM books b WHERE b.status='APPROVED' AND trim(b.author)<>'' AND NOT EXISTS(SELECT 1 FROM cover_assets WHERE book_id=b.id) AND NOT EXISTS(SELECT 1 FROM covers WHERE book_id=b.id AND legacy_path LIKE '/covers/%' AND legacy_path NOT LIKE '%.svg') AND NOT EXISTS(SELECT 1 FROM library_jobs WHERE kind='cover' AND dedupe=CAST(b.id AS TEXT) AND (status IN ('queued','running') OR next_at>?)) ORDER BY b.has_content DESC,b.id LIMIT 10`, time.Now().UnixMilli())
+	rows, err := a.store.DB.Read.QueryContext(r.Context(), `SELECT b.id FROM books b WHERE b.status='APPROVED' AND trim(b.author)<>'' AND NOT `+realCoverPredicate+` AND NOT EXISTS(SELECT 1 FROM library_jobs WHERE kind='cover' AND dedupe=CAST(b.id AS TEXT) AND (status IN ('queued','running') OR next_at>?)) ORDER BY b.has_content DESC,b.id LIMIT 10`, time.Now().UnixMilli())
 	if err != nil {
 		apiError(w, err)
 		return
@@ -254,12 +256,12 @@ func (a manageAPI) books(w http.ResponseWriter, r *http.Request) {
 	case "no-text":
 		filter = " AND b.has_content=0"
 	case "no-cover":
-		filter = " AND NOT EXISTS(SELECT 1 FROM cover_assets WHERE book_id=b.id) AND NOT EXISTS(SELECT 1 FROM covers WHERE book_id=b.id AND legacy_path IS NOT NULL AND legacy_path<>'' AND legacy_path NOT LIKE '%.svg')"
+		filter = " AND NOT " + realCoverPredicate
 	default:
 		gateway.Error(w, 400, "invalid_filter", "筛选条件无效")
 		return
 	}
-	rows, err := a.store.DB.Read.QueryContext(r.Context(), `SELECT b.id,b.title,b.author,b.tag1,b.tag2,b.intro,b.status,b.has_content,b.updated_at,EXISTS(SELECT 1 FROM cover_assets WHERE book_id=b.id) OR EXISTS(SELECT 1 FROM covers WHERE book_id=b.id AND legacy_path IS NOT NULL AND legacy_path<>'' AND legacy_path NOT LIKE '%.svg') FROM books b WHERE b.id>? AND (?='' OR instr(b.title,?)>0 OR instr(b.author,?)>0)`+filter+` ORDER BY b.id LIMIT 41`, after, search, search, search)
+	rows, err := a.store.DB.Read.QueryContext(r.Context(), `SELECT b.id,b.title,b.author,b.tag1,b.tag2,b.intro,b.status,b.has_content,b.updated_at,`+realCoverPredicate+` FROM books b WHERE b.id>? AND (?='' OR instr(b.title,?)>0 OR instr(b.author,?)>0)`+filter+` ORDER BY b.id LIMIT 41`, after, search, search, search)
 	if err != nil {
 		apiError(w, err)
 		return

@@ -29,6 +29,7 @@ type Book struct {
 	ChapterCount int64   `json:"chapterCount"`
 	HasContent   bool    `json:"hasContent"`
 	Score        float64 `json:"score"`
+	Popularity   int64   `json:"popularity"`
 	Intro        string  `json:"intro,omitempty"`
 }
 
@@ -79,6 +80,7 @@ func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gat
 	mux.HandleFunc("GET /api/v1/books/{id}/recommendations", profile.related)
 	mux.HandleFunc("GET /api/v1/books/{id}/vote", votes.vote)
 	mux.HandleFunc("PUT /api/v1/books/{id}/vote", votes.vote)
+	mux.HandleFunc("DELETE /api/v1/books/{id}/vote", votes.vote)
 	mux.HandleFunc("GET /api/v1/books", catalog.books)
 	mux.HandleFunc("GET /api/v1/categories", catalog.categories)
 	mux.HandleFunc("GET /api/v1/home", collections.home)
@@ -133,7 +135,7 @@ func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gat
 			apiError(w, err)
 			return
 		}
-		jsonResponse(w, map[string]any{"book": Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score, Intro: b.Intro}, "inShelf": inShelf != 0, "progress": progress, "vote": vote, "partialContent": complete == 0})
+		jsonResponse(w, map[string]any{"book": Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score, Popularity: b.Popularity, Intro: b.Intro}, "inShelf": inShelf != 0, "progress": progress, "vote": vote, "partialContent": complete == 0})
 	})
 	mux.Handle("/", static)
 	return api.Handler(config, mux, "library"), nil

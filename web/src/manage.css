@@ -1,13 +1,35 @@
 .manage-tabs { margin-bottom: 24px; }
-.manage-form { max-width: 780px; margin: 24px 0; }
-.manage-form h2 { margin: 0 0 16px; font: 650 20px/1.5 var(--sans); }
+.manage-form {
+  max-width: 780px; margin: 20px 0; padding: 24px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card);
+}
+.manage-form h2 { margin: 0 0 14px; font: 600 18px/1.5 var(--display); color: var(--ink); }
 .manage-form p { font-size: 13px; line-height: 1.8; }
-.manage-form label { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; min-width: 0; font-size: 14px; }
-.manage-form input, .manage-form select, .manage-form textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); padding: 10px 12px; font: 16px var(--sans); }
+.manage-form label { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; min-width: 0; font-size: 14px; font-weight: 500; color: var(--ink); }
+.manage-form input:not([type=file]):not([type=checkbox]), .manage-form select, .manage-form textarea {
+  width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink); padding: 10px 12px; font: 15px var(--sans);
+  transition: border-color .15s, background-color .15s;
+}
+.manage-form input:not([type=file]):not([type=checkbox]):hover:not(:disabled),
+.manage-form select:hover:not(:disabled),
+.manage-form textarea:hover:not(:disabled) { border-color: #c8c3b8; }
 .manage-form textarea { resize: vertical; }
 .form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .manage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.job-list { list-style: none; padding: 0; margin: 24px 0; }
-.job-list a { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; text-decoration: none; border-bottom: 1px solid var(--line); padding: 18px 0; overflow-wrap: anywhere; font-size: 14px; }
-.job-list span { font-size: 12px; color: var(--muted); }
-@media (max-width: 600px) { .form-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }.manage-tabs { gap: 20px; } }
+.job-list { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 10px; }
+.job-list a {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  text-decoration: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 20px; box-shadow: var(--shadow-card); overflow-wrap: anywhere; font-size: 14px;
+  transition: border-color .18s, transform .18s, box-shadow .18s;
+}
+.job-list a:hover { border-color: rgba(31, 110, 92, .4); transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+.job-list strong { color: var(--ink); font-weight: 600; }
+.job-list span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .manage-form { padding: 18px 16px; }
+  .form-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .manage-tabs { gap: 20px; }
+  .manage-form input:not([type=file]):not([type=checkbox]), .manage-form select, .manage-form textarea { font-size: 16px; }
+}

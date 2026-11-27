@@ -8,6 +8,7 @@ export interface Book {
   chapterCount: number
   hasContent: boolean
   score: number
+  popularity?: number
   intro?: string
   coverUrl?: string
 }
@@ -43,12 +44,16 @@ export interface VoteTotals { score: number; popularity: number; totalScore: num
 export interface VoteSummary { bookId: number; myVote: VoteType | null; source: VoteTotals; current: VoteTotals }
 export interface BookState { book: Book; inShelf: boolean; progress: ProgressSummary | null; vote: VoteSummary; partialContent?: boolean }
 export interface FeaturedBook extends Book { xiancaoCount: number }
+export interface RecommendedBook extends Book { reason: string }
+export interface CategoryPick { name: string; count: number; books: Book[] }
 export interface HomeData {
   stats: { books: number; authors: number; categories: number; readable: number }
   featured: FeaturedBook[]
   highRated: Book[]
   latest: Book[]
   reading: CollectionEntry[]
+  recommended?: RecommendedBook[]
+  categoryPicks?: CategoryPick[]
 }
 
 export interface ProfileData {
@@ -113,7 +118,7 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}): P
   const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
   if (response.status === 401 || response.status === 403) window.dispatchEvent(new Event('library:auth-lost'))
   if (!response.headers.get('content-type')?.startsWith('application/json')) {
-    throw new APIError('未能读取书屋数据，请刷新页面后重试。', response.status)
+    throw new APIError('未能读取书房数据，请刷新页面后重试。', response.status)
   }
   const body = await response.json()
   if (!response.ok) {

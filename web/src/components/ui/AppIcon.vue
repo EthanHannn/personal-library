@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' }>()
-const paths = {
+const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' }>()
+const paths: Record<string, string[]> = {
   home: ['m3 10 9-7 9 7', 'M5 9v11h5v-6h4v6h5V9'],
   library: ['M4 4h4v16H4z', 'M10 4h4v16h-4z', 'm17 4 4 15-4 1-4-15'],
   shelf: ['M5 4h14v17l-7-4-7 4z'],
@@ -17,8 +17,11 @@ const paths = {
   settings: ['M4 6h16M4 18h16M8 3v6m8 6v6'],
   headphones: ['M4 14v-3a8 8 0 0 1 16 0v3', 'M4 12h3v8H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2', 'M20 12h-3v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2'],
   briefcase: ['M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2', 'M3 7h18v13H3z', 'M3 12h18'],
+  sparkles: ['m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z', 'M5 18l.8 2 .8-2 2-.8-2-.8-.8-2-.8 2-2 .8 2 .8z', 'M18 15l.7 1.7.7-1.7 1.7-.7-1.7-.7-.7-1.7-.7 1.7-1.7.7 1.7.7z'],
+  upload: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm17 8-5-5-5 5', 'M12 3v12'],
+  refresh: ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'],
 }
-const strokes = computed(() => paths[props.name])
+const strokes = computed(() => paths[props.name] ?? [])
 </script>
 
 <template>

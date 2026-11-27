@@ -14,8 +14,12 @@ const long = computed(() => (props.intro?.length ?? 0) > 180 || (props.intro?.sp
 </template>
 
 <style scoped>
-.book-introduction { border-top: 1px solid var(--line); margin-top: 28px; padding-top: 22px; }
-.book-introduction h2 { font: 650 18px/1.5 var(--sans); color: var(--green); margin: 0 0 12px; }
-.intro { line-height: 1.95; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; margin: 0; }
+.book-introduction {
+  margin-top: 24px; padding: 20px 24px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.book-introduction h2 { font: 600 17px/1.45 var(--display); color: var(--ink); margin: 0 0 10px; }
+.intro { line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; color: var(--ink); margin: 0; }
 .intro.collapsed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 </style>

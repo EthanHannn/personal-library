@@ -1,25 +1,33 @@
 """Replace the existing Go library container with a checked image, with rollback.
 
-This is an incremental binary update. It never migrates or restores the live
-database. The stopped prior container and a consistent SQLite backup are kept.
+This is an incremental binary update with optional schema migration. The stopped
+prior container and a consistent SQLite backup are kept, and failed updates
+restore both the prior container and the pre-migration database backup.
 """
 
+from contextlib import closing
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 from urllib.request import urlopen
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows unit tests
+    fcntl = None
+
 
 ROOT = Path("/opt/personal-library")
 NAME = "personal-library"
-OLD_REVISION = "4d5aac7089b2b7a809a0e24fcd165686ece562b5"
+OLD_REVISION = "bfbf7ea12def0d72fc98e905ed09c17481ca12ef"
 ENV = {
     "PORTAL_ALLOWED_USER": "owner",
     "LIBRARY_PUBLIC_URL": "https://library.private.xuexikuaile.fun",
@@ -80,14 +88,37 @@ def verify_current():
     return container
 
 
+def schema_version(db_path):
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        return conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
+
+
 def backup_db(destination):
     destination.parent.mkdir(parents=True, mode=0o700)
-    with sqlite3.connect((ROOT / "data/library.db").as_uri() + "?mode=ro", uri=True) as source:
-        with sqlite3.connect(destination) as copy:
+    with closing(sqlite3.connect((ROOT / "data/library.db").resolve().as_uri() + "?mode=ro", uri=True)) as source:
+        with closing(sqlite3.connect(destination)) as copy:
             source.backup(copy, pages=512, sleep=0.05)
             if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise ValueError("SQLite backup quick_check failed")
     destination.chmod(0o600)
+
+
+def restore_db(backup):
+    db_path = ROOT / "data/library.db"
+    for suffix in ("-wal", "-shm"):
+        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+    shutil.copy2(backup, db_path)
+    with closing(sqlite3.connect(db_path)) as conn:
+        journal = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        if str(journal).lower() != "wal":
+            raise ValueError("Restored SQLite database failed to enable WAL mode")
+        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise ValueError("Restored SQLite database quick_check failed")
+    for path in (db_path, db_path.with_name(db_path.name + "-wal"), db_path.with_name(db_path.name + "-shm")):
+        if path.exists():
+            if hasattr(os, "chown"):
+                os.chown(path, 65532, 65532)
+            path.chmod(0o640)
 
 
 def update(archive, expected_hash, revision):
@@ -101,6 +132,7 @@ def update(archive, expected_hash, revision):
     run("docker", "load", "--input", archive)
     if inspect(image)["Config"]["Labels"].get("org.opencontainers.image.revision") != revision:
         raise ValueError("Loaded image revision does not match the reviewed commit")
+    archive.unlink(missing_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     previous = NAME + "-previous-" + stamp
     report_path = ROOT / "reports" / ("image-update-" + stamp + "-" + revision[:12] + ".json")
@@ -108,11 +140,19 @@ def update(archive, expected_hash, revision):
               "archiveSha256": expected_hash, "previousContainer": previous,
               "backup": str(ROOT / "backups" / ("image-update-" + stamp) / "library.db"),
               "state": "started"}
-    stopped = renamed = False
+    stopped = renamed = migrated = False
     try:
         run("docker", "stop", "--time", "30", NAME)
         stopped = True
         backup_db(Path(report["backup"]))
+        report["schemaBefore"] = schema_version(ROOT / "data/library.db")
+        migrated = True
+        run("docker", "run", "--rm", "--read-only", "--memory", "256m", "--cpus", "1",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+            "--tmpfs", "/tmp:size=16m,mode=1777",
+            "--mount", f"type=bind,src={ROOT / 'data'},dst=/data/library",
+            image, "migrate", "--db", "/data/library/library.db")
+        report["schemaAfter"] = schema_version(ROOT / "data/library.db")
         run("docker", "rename", NAME, previous)
         renamed = True
         run("docker", "update", "--restart=no", previous)
@@ -136,13 +176,15 @@ def update(archive, expected_hash, revision):
         try:
             if renamed and run("docker", "ps", "-aq", "--filter", f"name=^/{NAME}$", capture=True):
                 run("docker", "rm", "-f", NAME)
+            if migrated:
+                restore_db(Path(report["backup"]))
             if renamed:
                 run("docker", "rename", previous, NAME)
             if stopped:
                 run("docker", "update", "--restart=unless-stopped", NAME)
                 run("docker", "start", NAME)
                 healthy()
-            report["rollback"] = "prior container healthy"
+            report["rollback"] = "prior container and database healthy" if migrated else "prior container healthy"
         except BaseException as rollback_error:
             report["rollback"] = "failed: " + str(rollback_error)
         raise

@@ -41,6 +41,7 @@ it('starts with all holdings and submits filters together with a fresh page', as
     await wrapper.get('.filters-toggle').trigger('click')
     expect(wrapper.get('#catalog-advanced').isVisible()).toBe(true)
     await wrapper.get('#catalog-sort').setValue('words')
+    await wrapper.get('#catalog-min-popularity').setValue('50')
     await wrapper.get('#catalog-words').setValue('500001,1000000')
     expect(fetch).toHaveBeenCalledTimes(calls)
     await wrapper.get('form').trigger('submit')
@@ -49,11 +50,15 @@ it('starts with all holdings and submits filters together with a fresh page', as
     expect(router.currentRoute.value.query.page).toBeUndefined()
     const last = params(fetch.mock.calls.at(-1)![0])
     expect(last.get('page')).toBe('1'); expect(last.get('sortBy')).toBe('words')
+    expect(last.get('minPopularity')).toBe('50')
     expect(last.get('minWords')).toBe('500001'); expect(last.get('maxWords')).toBe('1000000')
     await wrapper.get('.presets button:nth-child(2)').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.query.minScore).toBe('7.5'))
     expect(router.currentRoute.value.query.onlyContent).toBe('1')
     expect(router.currentRoute.value.query.search).toBe('星')
+    await wrapper.get('.presets button:nth-child(3)').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.minPopularity).toBe('20'))
+    expect(router.currentRoute.value.query.minScore).toBe('8')
   } finally { wrapper.unmount() }
 })
 

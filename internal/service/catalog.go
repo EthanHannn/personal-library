@@ -32,7 +32,7 @@ func (a catalogAPI) books(w http.ResponseWriter, r *http.Request) {
 		}
 		switch key {
 		case "after", "limit":
-		case "page", "search", "author", "tag", "tag1", "tag2", "minScore", "maxScore", "minWords", "maxWords", "onlyContent", "sortBy":
+		case "page", "search", "author", "tag", "tag1", "tag2", "minScore", "maxScore", "minPopularity", "minWords", "maxWords", "onlyContent", "sortBy":
 			pageMode = true
 		default:
 			err = errors.New("unknown parameter")
@@ -58,14 +58,13 @@ func (a catalogAPI) books(w http.ResponseWriter, r *http.Request) {
 	}
 	books := make([]catalogBook, 0, len(result.Books))
 	for _, b := range result.Books {
-		books = append(books, catalogBook{Book: Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score}, Popularity: b.Popularity, XiancaoCount: b.XiancaoCount})
+		books = append(books, catalogBook{Book: Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score, Popularity: b.Popularity}, XiancaoCount: b.XiancaoCount})
 	}
 	jsonResponse(w, map[string]any{"books": books, "pagination": map[string]int64{"page": result.Page, "limit": p.Limit, "total": result.Stats.Total, "totalPages": result.TotalPages}, "summary": map[string]int64{"authors": result.Stats.Authors, "readable": result.Stats.Readable}})
 }
 
 type catalogBook struct {
 	Book
-	Popularity   int64 `json:"popularity"`
 	XiancaoCount int64 `json:"xiancaoCount"`
 }
 
@@ -88,10 +87,10 @@ func catalogParameters(v url.Values) (storage.CatalogParams, error) {
 		key                string
 		to                 *int64
 		fallback, min, max int64
-	}{{"page", &p.Page, 1, 1, 10000}, {"limit", &p.Limit, 24, 1, 48}, {"minWords", &p.MinWords, 0, 0, 1<<53 - 1}, {"maxWords", &p.MaxWords, 1<<53 - 1, 0, 1<<53 - 1}, {"onlyContent", &p.OnlyContent, 0, 0, 1}} {
+	}{{"page", &p.Page, 1, 1, 10000}, {"limit", &p.Limit, 24, 1, 48}, {"minPopularity", &p.MinPopularity, 0, 0, 1<<53 - 1}, {"minWords", &p.MinWords, 0, 0, 1<<53 - 1}, {"maxWords", &p.MaxWords, 1<<53 - 1, 0, 1<<53 - 1}, {"onlyContent", &p.OnlyContent, 0, 0, 1}} {
 		n, err := integer(v.Get(item.key), item.fallback, item.min, item.max)
 		if err != nil {
-			return p, errors.New("页码、字数或正文筛选无效，每页最多 48 本")
+			return p, errors.New("页码、人数、字数或正文筛选无效，每页最多 48 本")
 		}
 		*item.to = n
 	}
@@ -183,7 +182,7 @@ func (a catalogAPI) window(w http.ResponseWriter, r *http.Request, v url.Values)
 	}
 	books := make([]Book, 0, len(rows))
 	for _, b := range rows {
-		books = append(books, Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score})
+		books = append(books, Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score, Popularity: b.Popularity})
 	}
 	jsonResponse(w, map[string]any{"books": books, "nextAfter": next})
 }

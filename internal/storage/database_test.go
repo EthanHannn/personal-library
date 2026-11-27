@@ -292,3 +292,63 @@ INSERT INTO chapters VALUES(42,1,1,1,'原章名',0,100);`); err != nil {
 		})
 	}
 }
+
+func TestUpgradeV5DropsCommentsAndPreservesRatings(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v5.db")
+	db, err := Connect(ctx, path, "rwc", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	for version := 1; version <= 5; version++ {
+		raw, checksum, err := migration(version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations VALUES(?,?,0)`, version, checksum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO readers VALUES('r','old','昵称','USER',NULL,123,456);
+INSERT INTO books VALUES(1,'书','作者','','','','','APPROVED',NULL,NULL,NULL,1,1,1,0,0);
+INSERT INTO rating_snapshots VALUES(1,19,149,7.84,10,5,2,1,1);
+INSERT INTO votes VALUES('v1','XIANCAO','XIANCAO','r',1,123);
+INSERT INTO comments VALUES('c1','旧评论','r',1,NULL,0,0,123,123);`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if err := Migrate(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	var commentTables, popularity int
+	var score float64
+	var voteType string
+	if err := upgraded.Read.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='comments'`).Scan(&commentTables); err != nil || commentTables != 0 {
+		t.Fatalf("comments table remained: %d %v", commentTables, err)
+	}
+	if err := upgraded.Read.QueryRow(`SELECT popularity,score FROM rating_snapshots WHERE book_id=1`).Scan(&popularity, &score); err != nil || popularity != 19 || score != 7.84 {
+		t.Fatalf("rating snapshot altered: %d %f %v", popularity, score, err)
+	}
+	if err := upgraded.Read.QueryRow(`SELECT type FROM votes WHERE id='v1'`).Scan(&voteType); err != nil || voteType != "XIANCAO" {
+		t.Fatalf("vote altered: %q %v", voteType, err)
+	}
+	rows, err := upgraded.Read.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		t.Fatal("broken foreign keys after v6 migration")
+	}
+}

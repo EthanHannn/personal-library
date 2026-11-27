@@ -85,6 +85,8 @@ func TestCatalogLiteralSearchAndFilters(t *testing.T) {
 		{"tag1=" + url.QueryEscape("奇幻") + "&tag2=" + url.QueryEscape("史诗"), []int64{102}},
 		{"minScore=7.5&onlyContent=1", []int64{105, 102, 101}},
 		{"minScore=0&maxScore=0&onlyContent=1", []int64{103}},
+		{"minPopularity=50", []int64{102, 104}},
+		{"minPopularity=50&onlyContent=1", []int64{102}},
 		{"minWords=500001&maxWords=1000000", []int64{102}},
 		{"minWords=0&maxWords=0", []int64{104}},
 		{"minScore=8&maxScore=8&onlyContent=0", []int64{104}},
@@ -141,6 +143,7 @@ func TestCatalogValidationAndCategories(t *testing.T) {
 	for _, query := range []string{
 		"page=0", "page=10001", "limit=49&page=1", "after=0&page=1", "search=x&after=1",
 		"minWords=-1", "minWords=10&maxWords=9", "maxWords=9007199254740992",
+		"minPopularity=-1", "minPopularity=abc",
 		"minScore=NaN", "maxScore=Inf", "minScore=-1", "maxScore=10.1", "minScore=8&maxScore=7.5",
 		"sortBy=score;DROP", "onlyContent=2", "search=a&search=b", "status=PENDING", "foo=bar",
 		"search=%FF", "search=%00", "search=%0A", "search=" + url.QueryEscape(strings.Repeat("字", 101)),

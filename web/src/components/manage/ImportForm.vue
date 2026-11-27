@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import type { Job, Metadata } from '../../manage'
 import { useMutation } from '../../composables/useMutation'
 import RequestStatus from '../RequestStatus.vue'
+import AppIcon from '../ui/AppIcon.vue'
 
 const props = defineProps<{ bookId?: number; initialTitle?: string; initialAuthor?: string; initialPath?: string; metadata?: Metadata }>()
 const emit = defineEmits<{ created: [job: Job] }>()
@@ -10,16 +11,52 @@ const form = ref({ title: props.initialTitle ?? '', author: props.initialAuthor 
 const mode = shallowRef(props.initialPath ? 'path' : 'upload')
 const txt = shallowRef<File | null>(null)
 const cover = shallowRef<File | null>(null)
+const coverPreview = shallowRef('')
+const draggingTxt = shallowRef(false)
+const draggingCover = shallowRef(false)
 const validation = shallowRef('')
 const { pending, error, run } = useMutation()
-function choose(event: Event, kind: 'txt' | 'cover') {
-  const file = (event.target as HTMLInputElement).files?.[0] ?? null
+
+function revokeCoverPreview() {
+  if (coverPreview.value) {
+    URL.revokeObjectURL(coverPreview.value)
+    coverPreview.value = ''
+  }
+}
+onBeforeUnmount(revokeCoverPreview)
+
+function applyFile(kind: 'txt' | 'cover', file: File | null) {
   if (kind === 'txt') {
     txt.value = file
     if (file && !form.value.title) form.value.title = file.name.replace(/\.txt$/i, '')
-  } else cover.value = file
+  } else {
+    cover.value = file
+    revokeCoverPreview()
+    if (file && typeof URL.createObjectURL === 'function') {
+      coverPreview.value = URL.createObjectURL(file)
+    }
+  }
   validation.value = ''
 }
+
+function choose(event: Event, kind: 'txt' | 'cover') {
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null
+  applyFile(kind, file)
+}
+
+function onDrop(event: DragEvent, kind: 'txt' | 'cover') {
+  if (kind === 'txt') draggingTxt.value = false
+  else draggingCover.value = false
+  const file = event.dataTransfer?.files?.[0] ?? null
+  if (file) applyFile(kind, file)
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
+}
+
 async function submit() {
   validation.value = ''
   let job: Job | null
@@ -40,11 +77,46 @@ async function submit() {
 <template>
   <form v-if="error?.status !== 401" class="manage-form" @submit.prevent="submit">
     <h2>{{ bookId ? `补充正文 · ${initialTitle}` : '导入本地 TXT' }}</h2>
-    <p class="muted">选择 TXT 和可选封面，先预览书籍与目录，确认后才正式入库。已有正文暂不支持覆盖或追加。</p>
-    <label>正文来源<select v-model="mode" :disabled="pending"><option value="upload">从本机上传</option><option value="path">服务器已有文件</option></select></label>
+    <p class="muted">拖入或选择 TXT 与可选封面，先预览书籍与目录，确认后才正式入库。已有正文暂不支持覆盖或追加。</p>
+    <label>正文来源
+      <select v-model="mode" :disabled="pending">
+        <option value="upload">从本机上传</option>
+        <option value="path">服务器已有文件</option>
+      </select>
+    </label>
     <template v-if="mode === 'upload'">
-      <label>TXT 文件（最多 512 MiB）<input type="file" accept=".txt,text/plain" required :disabled="pending" @change="choose($event, 'txt')"></label>
-      <label>封面图片（可选，最多 6 MiB）<input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" :disabled="pending" @change="choose($event, 'cover')"></label>
+      <div class="upload-field">
+        <span class="upload-label">TXT 文件（最多 512 MiB）</span>
+        <div
+          class="dropzone"
+          :data-dragging="draggingTxt"
+          @dragover.prevent="draggingTxt = true"
+          @dragleave="draggingTxt = false"
+          @drop.prevent="onDrop($event, 'txt')"
+        >
+          <input type="file" accept=".txt,text/plain" required :disabled="pending" aria-label="TXT 文件（最多 512 MiB）" @change="choose($event, 'txt')">
+          <AppIcon name="upload" />
+          <span class="dropzone-title">{{ txt ? txt.name : '点击选择或拖入 TXT 文件' }}</span>
+          <span class="dropzone-sub tabular">{{ txt ? formatSize(txt.size) : '支持 UTF-8 / GB18030 / GBK，最大 512 MiB' }}</span>
+        </div>
+      </div>
+      <div class="upload-field">
+        <span class="upload-label">封面图片（可选，最多 6 MiB）</span>
+        <div class="cover-upload-row">
+          <div
+            class="dropzone cover-dropzone"
+            :data-dragging="draggingCover"
+            @dragover.prevent="draggingCover = true"
+            @dragleave="draggingCover = false"
+            @drop.prevent="onDrop($event, 'cover')"
+          >
+            <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" :disabled="pending" aria-label="封面图片（可选，最多 6 MiB）" @change="choose($event, 'cover')">
+            <span class="dropzone-title">{{ cover ? cover.name : '点击选择或拖入封面图（可选）' }}</span>
+            <span class="dropzone-sub tabular">{{ cover ? formatSize(cover.size) : '支持 JPG / PNG / WebP / GIF，最大 6 MiB' }}</span>
+          </div>
+          <img v-if="coverPreview" class="cover-preview" :src="coverPreview" alt="封面预览" />
+        </div>
+      </div>
       <p class="muted">封面会在确认入库时绑定；未选择时保留书目原有封面，也可稍后自动补全。</p>
     </template>
     <label v-else>TXT 相对路径<input v-model="form.path" required maxlength="1000" placeholder="例如：新书/作品.txt" :disabled="pending"></label>
@@ -52,8 +124,17 @@ async function submit() {
     <div class="form-pair"><label>书名<input v-model="form.title" required maxlength="200"></label><label>作者<input v-model="form.author" maxlength="200"></label></div>
     <div class="form-pair"><label>主分类<input v-model="form.tag1" maxlength="100"></label><label>副分类<input v-model="form.tag2" maxlength="100"></label></div>
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>
-    <p v-if="validation" role="alert">{{ validation }}</p>
+    <p v-if="validation" class="form-feedback" role="alert">{{ validation }}</p>
     <button class="button" :disabled="pending">{{ pending ? (mode === 'upload' ? '正在上传，请稍候…' : '正在创建…') : '生成导入预览' }}</button>
   </form>
   <RequestStatus :pending="false" :error="error" @retry="submit" />
 </template>
+
+<style scoped>
+.upload-field { margin-bottom: 16px; }
+.upload-label { display: block; font-size: 14px; font-weight: 500; color: var(--ink); margin-bottom: 7px; }
+.cover-upload-row { display: flex; align-items: stretch; gap: 14px; }
+.cover-dropzone { flex: 1; min-height: 96px; }
+.cover-preview { width: 72px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); box-shadow: var(--shadow-card); }
+.dropzone .app-icon { width: 22px; height: 22px; color: var(--accent); }
+</style>

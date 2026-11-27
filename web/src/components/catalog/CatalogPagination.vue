@@ -19,6 +19,16 @@ const pages = computed(() => {
 </template>
 
 <style scoped>
-.pagination { margin-top: 28px; }.page-numbers { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; justify-content: center; }.page-numbers a { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 44px; padding: 8px; text-decoration: none; border-radius: var(--radius-sm); }.page-numbers a[aria-current=page] { background: var(--green); color: var(--paper); }.page-numbers span { color: var(--muted); }.mobile-page { display: none; }
+.pagination { margin-top: 28px; }
+.page-numbers { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; justify-content: center; }
+.page-numbers a {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 44px; padding: 8px;
+  text-decoration: none; border-radius: var(--radius-sm); color: var(--muted); font-variant-numeric: tabular-nums;
+  transition: background-color .15s, color .15s;
+}
+.page-numbers a:hover { background: var(--accent-soft); color: var(--accent); }
+.page-numbers a[aria-current=page] { background: var(--accent); color: #ffffff; font-weight: 600; }
+.page-numbers span { color: var(--muted); }
+.mobile-page { display: none; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .page-numbers { display: none; }.mobile-page { display: inline; } }
 </style>

@@ -77,8 +77,7 @@ func TestImportedVoteUsesDeltaAndPreservesHistoricalRecords(t *testing.T) {
 	_, err := db.Write.Exec(`
 INSERT INTO readers VALUES('old-reader','old-reader',NULL,'USER',NULL,0,0);
 UPDATE rating_snapshots SET popularity=19,total_score=149,score=7.84,xiancao_count=10,liangcao_count=5,gancao_count=2,kucao_count=1,ducao_count=1 WHERE book_id=42;
-INSERT INTO votes VALUES('original-owner','XIANCAO','XIANCAO','default-reader',42,123),('other-vote','LIANGCAO','LIANGCAO','old-reader',42,456);
-INSERT INTO comments VALUES('old-comment','历史记录','old-reader',42,NULL,0,0,123,123);`)
+INSERT INTO votes VALUES('original-owner','XIANCAO','XIANCAO','default-reader',42,123),('other-vote','LIANGCAO','LIANGCAO','old-reader',42,456);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +98,7 @@ INSERT INTO comments VALUES('old-comment','历史记录','old-reader',42,NULL,0,
 	var kept int
 	if err := db.Read.QueryRow(`SELECT
  (SELECT count(*) FROM votes WHERE id='original-owner' AND imported_type='XIANCAO' AND created_at=123) +
- (SELECT count(*) FROM votes WHERE id='other-vote' AND type='LIANGCAO' AND imported_type='LIANGCAO' AND created_at=456) +
- (SELECT count(*) FROM comments WHERE id='old-comment' AND content='历史记录')`).Scan(&kept); err != nil || kept != 3 {
+ (SELECT count(*) FROM votes WHERE id='other-vote' AND type='LIANGCAO' AND imported_type='LIANGCAO' AND created_at=456)`).Scan(&kept); err != nil || kept != 2 {
 		t.Fatal("historical data changed", kept, err)
 	}
 	// Discovery keeps the source rating, independently of personal choices.
@@ -212,5 +210,56 @@ func TestConcurrentVotesRemainOneChoice(t *testing.T) {
 	got := decodeVote(t, call(h, "GET", "/api/v1/books/42/vote", "owner"))
 	if got.Current.Popularity != 2 || got.Source.Popularity != 1 {
 		t.Fatal(got)
+	}
+}
+
+func deleteVote(h http.Handler, bookID int, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("DELETE", fmt.Sprintf("/api/v1/books/%d/vote", bookID), strings.NewReader(body))
+	r.Header.Set("Remote-User", "owner")
+	r.Header.Set("Origin", "https://library.test")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestClearPersonalVoteAndImportedVote(t *testing.T) {
+	h, db := serviceFixture(t)
+	// First: clearing an unimported personal vote deletes the row cleanly.
+	putVote(h, 42, `{"type":"LIANGCAO"}`)
+	cleared := decodeVote(t, deleteVote(h, 42, `{}`))
+	if cleared.MyVote != nil || cleared.Current.Popularity != 1 || cleared.Current.Counts.Liangcao != 0 || cleared.Source.Popularity != 1 {
+		t.Fatalf("clear personal vote: %+v", cleared)
+	}
+	// Idempotent delete keeps the same state.
+	clearedAgain := decodeVote(t, deleteVote(h, 42, `{}`))
+	if !reflect.DeepEqual(clearedAgain, cleared) {
+		t.Fatalf("idempotent delete drifted: %+v", clearedAgain)
+	}
+	var count int
+	if err := db.Read.QueryRow(`SELECT count(*) FROM votes WHERE book_id=42`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unimported vote row remained: %d %v", count, err)
+	}
+
+	// Second: clearing an imported vote sets type='' and subtracts imported_type once.
+	if _, err := db.Write.Exec(`
+UPDATE rating_snapshots SET popularity=19,total_score=149,score=7.84,xiancao_count=10,liangcao_count=5,gancao_count=2,kucao_count=1,ducao_count=1 WHERE book_id=42;
+INSERT INTO votes VALUES('original-owner','XIANCAO','XIANCAO','default-reader',42,123);`); err != nil {
+		t.Fatal(err)
+	}
+	clearedImported := decodeVote(t, deleteVote(h, 42, `{}`))
+	if clearedImported.MyVote != nil || clearedImported.Current.Popularity != 18 || clearedImported.Current.Counts.Xiancao != 9 || clearedImported.Source.Popularity != 19 || clearedImported.Source.Counts.Xiancao != 10 {
+		t.Fatalf("clear imported vote: %+v", clearedImported)
+	}
+	// Re-voting after clearing an imported vote works cleanly.
+	revoted := decodeVote(t, putVote(h, 42, `{"type":"LIANGCAO"}`))
+	if revoted.MyVote == nil || *revoted.MyVote != "LIANGCAO" || revoted.Current.Popularity != 19 || revoted.Current.Counts.Xiancao != 9 || revoted.Current.Counts.Liangcao != 6 {
+		t.Fatalf("revote after clear: %+v", revoted)
+	}
+	// Reject invalid DELETE payloads.
+	for _, body := range []string{``, `null`, `{"type":"XIANCAO"}`, `{}{}`} {
+		if w := deleteVote(h, 42, body); w.Code != 400 {
+			t.Fatalf("invalid delete body %s: %d", body, w.Code)
+		}
 	}
 }

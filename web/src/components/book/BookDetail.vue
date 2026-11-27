@@ -30,10 +30,10 @@ function voted(vote: VoteSummary) {
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <article v-if="data" :key="data.book.id" class="book-detail">
     <BookOverview :state="data" @change="changed" />
-    <p role="status" class="detail-notice muted">{{ notice }}</p>
+    <p role="status" class="detail-notice">{{ notice }}</p>
     <BookIntroduction :intro="data.book.intro" />
     <details v-if="data.book.hasContent" class="detail-directory" @toggle="directoryOpen = ($event.target as HTMLDetailsElement).open">
-      <summary><span>目录</span><span class="muted">{{ data.book.chapterCount.toLocaleString() }} 章</span></summary>
+      <summary><span>目录</span><span class="muted tabular">{{ data.book.chapterCount.toLocaleString() }} 章</span></summary>
       <BookDirectory v-if="directoryOpen" :book-id="data.book.id" :current="data.progress?.chapterIdx ?? 0" :total="data.book.chapterCount" />
     </details>
     <CoverRequest :book-id="data.book.id" :has-cover="!!data.book.coverUrl" />
@@ -43,9 +43,14 @@ function voted(vote: VoteSummary) {
 </template>
 
 <style scoped>
-.book-detail { max-width: 760px; margin: 4px auto; }
-.detail-notice { font-size: 13px; }.detail-notice:empty { margin: 0; }
-.detail-directory { border-block: 1px solid var(--line); margin-top: 24px; }
-.detail-directory summary { padding-block: 18px; min-height: 56px; cursor: pointer; color: var(--green); font-weight: 600; }
+.book-detail { max-width: 780px; margin: 4px auto; }
+.detail-notice { font-size: 13px; color: var(--accent); margin: 12px 0 0; }
+.detail-notice:empty { margin: 0; }
+.detail-directory {
+  margin-top: 20px; padding: 0 22px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.detail-directory summary { padding-block: 16px; min-height: 56px; cursor: pointer; color: var(--ink); font-weight: 600; }
 .detail-directory summary .muted { float: right; font-weight: 400; font-size: 13px; }
 </style>

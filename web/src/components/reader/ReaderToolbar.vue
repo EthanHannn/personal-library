@@ -34,7 +34,7 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
 .reader-book span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-count { white-space: nowrap; font-size: 12px; color: var(--reader-muted); font-variant-numeric: tabular-nums; }
 .reader-navigation { order: 10; display: grid; grid-template-columns: repeat(6, minmax(0, 110px)); justify-content: center; gap: 6px; padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--reader-border); background: var(--reader-paper); flex-shrink: 0; }
-.reader-control { display: flex; gap: 7px; align-items: center; justify-content: center; min-height: 48px; padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--reader-text); font-size: 13px; }
+.reader-control { display: flex; gap: 7px; align-items: center; justify-content: center; min-height: 48px; padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--reader-text); font-size: 13px; transition: background-color .15s; }
 .reader-control:hover:not(:disabled) { background: var(--reader-soft); }
 .reader-control:disabled { opacity: .4; cursor: default; }
 @media (max-width: 600px) {

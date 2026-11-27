@@ -66,7 +66,7 @@ func voteSummary(ctx context.Context, q *dbgen.Queries, readerID string, bookID 
 		Score: base.Score, Popularity: base.Popularity, TotalScore: base.TotalScore,
 		Counts: VoteCounts{base.XiancaoCount, base.LiangcaoCount, base.GancaoCount, base.KucaoCount, base.DucaoCount},
 	}}
-	if base.MyVote.Valid {
+	if base.MyVote.Valid && base.MyVote.String != "" {
 		choice := VoteType(base.MyVote.String)
 		result.MyVote = &choice
 	}
@@ -103,6 +103,31 @@ func (s *Repository) SetVote(ctx context.Context, readerID string, bookID int64,
 		return VoteSummary{}, err
 	}
 	if err := q.SetVote(ctx, dbgen.SetVoteParams{ID: rand.Text(), Type: string(choice), ReaderID: readerID, BookID: bookID, CreatedAt: time.Now().UTC().UnixMilli()}); err != nil {
+		return VoteSummary{}, err
+	}
+	result, err := voteSummary(ctx, q, readerID, bookID)
+	if err != nil {
+		return VoteSummary{}, err
+	}
+	return result, tx.Commit()
+}
+
+// ClearVote removes the reader's personal choice while keeping imported vote
+// history intact by clearing type on imported rows and subtracting imported_type.
+func (s *Repository) ClearVote(ctx context.Context, readerID string, bookID int64) (VoteSummary, error) {
+	tx, err := s.DB.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return VoteSummary{}, err
+	}
+	defer tx.Rollback()
+	q := s.Queries.WithTx(tx)
+	if _, err := q.BookDetail(ctx, bookID); err != nil {
+		return VoteSummary{}, err
+	}
+	if err := q.ClearImportedVote(ctx, dbgen.ClearImportedVoteParams{ReaderID: readerID, BookID: bookID}); err != nil {
+		return VoteSummary{}, err
+	}
+	if err := q.DeleteUnimportedVote(ctx, dbgen.DeleteUnimportedVoteParams{ReaderID: readerID, BookID: bookID}); err != nil {
 		return VoteSummary{}, err
 	}
 	result, err := voteSummary(ctx, q, readerID, bookID)
