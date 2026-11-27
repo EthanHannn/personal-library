@@ -184,7 +184,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   color: var(--muted); border-radius: var(--radius-sm); font-size: 13px; transition: background-color .15s, color .15s, border-color .15s;
 }
 .presets button:hover { border-color: var(--line); background: var(--surface); color: var(--accent); }
-.presets button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: rgba(31, 110, 92, .24); font-weight: 600; }
+.presets button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 600; }
 .toolbar-right { display: flex; align-items: center; gap: 8px; }
 .quick-sort select {
   min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); background: var(--surface);

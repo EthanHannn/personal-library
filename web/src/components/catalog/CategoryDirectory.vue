@@ -26,6 +26,6 @@ defineProps<{ categories: Category[] }>()
   text-decoration: none; overflow-wrap: anywhere; font-size: 13px; font-weight: 500;
   transition: border-color .15s, background-color .15s, color .15s;
 }
-.category-links a:hover { border-color: rgba(31, 110, 92, .45); background: var(--accent-soft); color: var(--accent); }
+.category-links a:hover { border-color: var(--accent-border-strong); background: var(--accent-soft); color: var(--accent); }
 .category-links span:last-child { font-size: 12px; color: var(--muted); font-weight: 400; }
 </style>

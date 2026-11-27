@@ -67,7 +67,7 @@ function formatTime(stamp?: number): string {
   box-shadow: var(--shadow-card); text-decoration: none; color: inherit;
   transition: border-color .18s, transform .18s, box-shadow .18s;
 }
-.continue-card:hover { border-color: rgba(31, 110, 92, .45); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+.continue-card:hover { border-color: var(--accent-border-strong); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
 .continue-cover { width: 58px; flex-shrink: 0; }
 .continue-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .continue-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

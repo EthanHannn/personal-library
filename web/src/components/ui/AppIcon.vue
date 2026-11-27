@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' }>()
+const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' | 'palette' | 'check' }>()
 const paths: Record<string, string[]> = {
   home: ['m3 10 9-7 9 7', 'M5 9v11h5v-6h4v6h5V9'],
   library: ['M4 4h4v16H4z', 'M10 4h4v16h-4z', 'm17 4 4 15-4 1-4-15'],
@@ -20,6 +20,8 @@ const paths: Record<string, string[]> = {
   sparkles: ['m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z', 'M5 18l.8 2 .8-2 2-.8-2-.8-.8-2-.8 2-2 .8 2 .8z', 'M18 15l.7 1.7.7-1.7 1.7-.7-1.7-.7-.7-1.7-.7 1.7-1.7.7 1.7.7z'],
   upload: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm17 8-5-5-5 5', 'M12 3v12'],
   refresh: ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'],
+  palette: ['M12 22a10 10 0 1 1 10-10c0 2.5-1.8 4-4 4h-1.8a2 2 0 0 0-2 2c0 .6.2 1.2.6 1.7.4.5.3 1.3-.3 1.7-.8.4-1.6.6-2.5.6Z', 'M7.5 10.5h.01', 'M10.5 7.5h.01', 'M15 8h.01', 'M17 12h.01'],
+  check: ['m5 12.5 4.5 4.5L19 7.5'],
 }
 const strokes = computed(() => paths[props.name] ?? [])
 </script>

@@ -35,7 +35,7 @@ withDefaults(defineProps<{ book: Book & Partial<Pick<CatalogBook, 'popularity' |
   box-shadow: var(--shadow-card);
   transition: border-color .18s, transform .18s, box-shadow .18s;
 }
-.book-card:hover { border-color: rgba(31, 110, 92, .42); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+.book-card:hover { border-color: var(--accent-border-strong); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
 .book-spine { flex: 0 0 70px; align-self: flex-start; display: block; text-decoration: none; }
 .book-info { min-width: 0; flex: 1; }
 .book-title { margin: 0; font: 650 18px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere; }

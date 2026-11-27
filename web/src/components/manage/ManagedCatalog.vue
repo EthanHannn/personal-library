@@ -76,7 +76,7 @@ async function cover(book: ManagedBook) { const job = await action.run<Job>(`/ap
   padding: 20px; box-shadow: var(--shadow-card);
   transition: border-color .18s, box-shadow .18s;
 }
-.managed-books li:hover { border-color: rgba(31, 110, 92, .35); box-shadow: var(--shadow-hover); }
+.managed-books li:hover { border-color: var(--accent-border-strong); box-shadow: var(--shadow-hover); }
 .managed-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .managed-books h3 { margin: 0; font: 650 19px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere; }
 .managed-badges { display: flex; flex-wrap: wrap; gap: 5px; }
