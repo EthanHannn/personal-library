@@ -31,7 +31,11 @@ const { data } = useRequest<Identity>('/api/v1/me')
 }
 .header-inner { max-width: 1120px; margin: auto; padding: 10px 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; flex: 0 0 auto; text-decoration: none; color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.1px; }
-.brand img { display: block; width: 38px; height: 38px; object-fit: contain; border-radius: 9px; }
+.brand img {
+  display: block; width: 38px; height: 38px; object-fit: contain; padding: 5px;
+  border-radius: 10px; background: linear-gradient(145deg, var(--accent), var(--accent-hover));
+  box-shadow: 0 2px 6px rgba(21, 25, 34, .12);
+}
 .header-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .portal-link {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px; border-radius: 10px;
@@ -41,6 +45,7 @@ const { data } = useRequest<Identity>('/api/v1/me')
 .portal-link:hover { color: var(--accent); background: var(--accent-soft); }
 .portal-link .app-icon { width: 16px; height: 16px; }
 @media (max-width: 760px) {
+  .site-header { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
   .header-inner { padding: 4px 16px; padding-top: max(4px, env(safe-area-inset-top)); }
   .brand-name { display: none; }
   .brand img { width: 38px; height: 38px; }

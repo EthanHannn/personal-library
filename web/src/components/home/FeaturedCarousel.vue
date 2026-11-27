@@ -177,19 +177,28 @@ function select(index: number) { selected.value = index }
 @media (max-width: 600px) {
   .featured { padding: 12px 18px 20px; border-radius: 16px; }
   .featured-heading { margin-bottom: 10px; }
-  .featured-main { gap: 16px; min-height: 168px; }
+  .featured-main { gap: 16px; min-height: 220px; }
   .featured-cover { width: 84px; }
   .featured-title {
     font-size: 21px; white-space: normal;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
     height: calc(1.35em * 2); min-height: calc(1.35em * 2);
   }
-  .featured-meta-row { font-size: 12px; margin-top: 8px; height: 24px; min-height: 24px; }
+  .featured-meta-row {
+    font-size: 12px; margin-top: 8px;
+    flex-wrap: wrap; align-content: flex-start; row-gap: 4px;
+    height: 48px; min-height: 48px; overflow: hidden;
+  }
+  .featured-author-link, .featured-author-text { flex-shrink: 0; max-width: 100%; }
   .featured-intro {
     -webkit-line-clamp: 2; font-size: 13px; line-height: 1.75; margin-top: 8px;
     height: calc(1.75em * 2); min-height: calc(1.75em * 2);
   }
-  .featured-rating { margin-top: 10px; gap: 8px; min-height: 28px; }
+  .featured-rating {
+    margin-top: 10px; gap: 8px; row-gap: 6px;
+    flex-wrap: wrap; align-content: flex-start;
+    height: 52px; min-height: 52px; overflow: hidden;
+  }
   .featured-footer { margin-top: 16px; }
 }
 @media (max-width: 360px) {
