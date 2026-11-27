@@ -1,10 +1,23 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/EthanHannn/personal-library/internal/gateway"
+	"github.com/EthanHannn/personal-library/internal/management"
+	"github.com/EthanHannn/personal-library/internal/reader"
 )
 
 func TestManagedMetadataApprovalAndConcurrentChanges(t *testing.T) {
@@ -60,5 +73,65 @@ func TestManagedMetadataApprovalAndConcurrentChanges(t *testing.T) {
 	db.Read.QueryRow(`SELECT score,chapter_count,has_content FROM books JOIN rating_snapshots ON book_id=id WHERE id=42`).Scan(&score, &chapters, &content)
 	if score != 10 || chapters != 1 || content != 1 {
 		t.Fatal("metadata edit modified source/content", score, chapters, content)
+	}
+}
+
+func TestDirectBookCoverUploadAndETag(t *testing.T) {
+	h, db := serviceFixture(t)
+	_ = h
+	dir := t.TempDir()
+	for _, sub := range []string{"novels", "covers", "collected"} {
+		_ = os.Mkdir(filepath.Join(dir, sub), 0700)
+	}
+	r, err := reader.Open(filepath.Join(dir, "novels"), 1, filepath.Join(dir, "collected"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	mgr, err := management.Open(db, r, filepath.Join(dir, "novels"), filepath.Join(dir, "covers"), filepath.Join(dir, "collected"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	cfg, _ := gateway.Parse("owner", "https://library.test", "https://auth.test", "https://portal.test")
+	mux := http.NewServeMux()
+	manageAPI{store: nil, jobs: mgr}.register(mux)
+	wrapped := cfg.Wrap(mux)
+
+	var imgBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 120, 180))
+	img.Set(1, 1, color.White)
+	_ = png.Encode(&imgBuf, img)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreateFormFile("cover", "c.png")
+	_, _ = part.Write(imgBuf.Bytes())
+	_ = mw.Close()
+
+	req := httptest.NewRequest("POST", "/api/v1/books/42/cover", &body)
+	req.Header.Set("Remote-User", "owner")
+	req.Header.Set("Origin", "https://library.test")
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	w := httptest.NewRecorder()
+	wrapped.ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "/api/v1/books/42/cover?v=") {
+		t.Fatalf("upload cover failed: %d %s", w.Code, w.Body.String())
+	}
+
+	reqGet := httptest.NewRequest("GET", "/api/v1/books/42/cover", nil)
+	reqGet.Header.Set("Remote-User", "owner")
+	wGet := httptest.NewRecorder()
+	wrapped.ServeHTTP(wGet, reqGet)
+	if wGet.Code != 200 || wGet.Header().Get("ETag") == "" {
+		t.Fatalf("get cover failed: %d %v", wGet.Code, wGet.Header())
+	}
+	req304 := httptest.NewRequest("GET", "/api/v1/books/42/cover", nil)
+	req304.Header.Set("Remote-User", "owner")
+	req304.Header.Set("If-None-Match", wGet.Header().Get("ETag"))
+	w304 := httptest.NewRecorder()
+	wrapped.ServeHTTP(w304, req304)
+	if w304.Code != 304 {
+		t.Fatalf("expected 304 on matching ETag, got %d", w304.Code)
 	}
 }

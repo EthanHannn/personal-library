@@ -36,7 +36,7 @@ function voted(vote: VoteSummary) {
       <summary><span>目录</span><span class="muted tabular">{{ data.book.chapterCount.toLocaleString() }} 章</span></summary>
       <BookDirectory v-if="directoryOpen" :book-id="data.book.id" :current="data.progress?.chapterIdx ?? 0" :total="data.book.chapterCount" />
     </details>
-    <CoverRequest :book-id="data.book.id" :has-cover="!!data.book.coverUrl" />
+    <CoverRequest :book-id="data.book.id" :has-cover="!!data.book.coverUrl" @uploaded="url => { if (data) data = { ...data, book: { ...data.book, coverUrl: url } } }" />
     <BookVote :key="data.book.id" :summary="data.vote" @change="voted" />
     <BookRecommendations :key="data.book.id" :book-id="data.book.id" />
   </article>

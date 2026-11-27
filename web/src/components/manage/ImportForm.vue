@@ -94,7 +94,7 @@ async function submit() {
           @dragleave="draggingTxt = false"
           @drop.prevent="onDrop($event, 'txt')"
         >
-          <input type="file" accept=".txt,text/plain" required :disabled="pending" aria-label="TXT 文件（最多 512 MiB）" @change="choose($event, 'txt')">
+          <input type="file" accept="text/plain,.txt" required :disabled="pending" aria-label="TXT 文件（最多 512 MiB）" @change="choose($event, 'txt')">
           <AppIcon name="upload" />
           <span class="dropzone-title">{{ txt ? txt.name : '点击选择或拖入 TXT 文件' }}</span>
           <span class="dropzone-sub tabular">{{ txt ? formatSize(txt.size) : '支持 UTF-8 / GB18030 / GBK，最大 512 MiB' }}</span>
@@ -110,7 +110,7 @@ async function submit() {
             @dragleave="draggingCover = false"
             @drop.prevent="onDrop($event, 'cover')"
           >
-            <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" :disabled="pending" aria-label="封面图片（可选，最多 6 MiB）" @change="choose($event, 'cover')">
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" :disabled="pending" aria-label="封面图片（可选，最多 6 MiB）" @change="choose($event, 'cover')">
             <span class="dropzone-title">{{ cover ? cover.name : '点击选择或拖入封面图（可选）' }}</span>
             <span class="dropzone-sub tabular">{{ cover ? formatSize(cover.size) : '支持 JPG / PNG / WebP / GIF，最大 6 MiB' }}</span>
           </div>

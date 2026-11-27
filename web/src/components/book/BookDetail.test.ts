@@ -25,6 +25,29 @@ it('keeps a current cover collapsed and only refreshes it on an explicit request
   } finally { wrapper.unmount() }
 })
 
+it('uploads a custom cover image directly and updates the displayed cover', async () => {
+  const state = detail()
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (options?.method === 'POST') {
+      expect(path).toBe('/api/v1/books/42/cover')
+      expect(options.body).toBeInstanceOf(FormData)
+      return response({ bookId: 42, coverUrl: '/api/v1/books/42/cover?v=999' })
+    }
+    return response(state)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const { wrapper } = await render()
+  try {
+    const fileInput = wrapper.get('details.cover-request input[type="file"]')
+    const img = new File(['png-bytes'], 'cover.png', { type: 'image/png' })
+    Object.defineProperty(fileInput.element, 'files', { value: [img], configurable: true })
+    await fileInput.trigger('change')
+    await flushPromises()
+    expect(wrapper.text()).toContain('封面已更新')
+    expect(wrapper.get('.detail-cover img').attributes('src')).toBe('/api/v1/books/42/cover?v=999')
+  } finally { wrapper.unmount() }
+})
+
 it('loads a bounded directory only when opened and links chapters to explicit reading positions', async () => {
   const state = detail()
   state.book.hasContent = true; state.book.chapterCount = 101

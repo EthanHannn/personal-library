@@ -17,7 +17,7 @@ function apply() { query.value = search.value; after.value = 0; selected.value =
 function edit(book?: ManagedBook) { selected.value = book ?? null; editing.value = true; importing.value = false }
 function saved() { editing.value = false; selected.value = null; reload() }
 function attach(book: ManagedBook) { selected.value = book; importing.value = true; editing.value = false }
-async function cover(book: ManagedBook) { const job = await action.run<Job>(`/api/v1/books/${book.id}/cover-jobs`, 'POST', {}); if (job) emit('created', job) }
+async function cover(book: ManagedBook) { const job = await action.run<Job>(`/api/v1/books/${book.id}/cover-jobs`, 'POST', { refresh: true }); if (job) emit('created', job) }
 </script>
 
 <template>

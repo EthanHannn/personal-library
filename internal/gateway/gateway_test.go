@@ -25,6 +25,10 @@ func TestMultipartUploadIsAuthenticatedAndScoped(t *testing.T) {
 		{"/api/v1/manage/uploads", "owner", "https://wrong.test", "multipart/form-data; boundary=test", 403},
 		{"/api/v1/manage/uploads", "owner", c.Origin, "application/json", 415},
 		{"/api/v1/manage/uploads", "owner", c.Origin, "multipart/form-data; boundary=test", 204},
+		{"/api/v1/books/42/cover", "", c.Origin, "multipart/form-data; boundary=test", 401},
+		{"/api/v1/books/42/cover", "owner", "https://wrong.test", "multipart/form-data; boundary=test", 403},
+		{"/api/v1/books/42/cover", "owner", c.Origin, "application/json", 415},
+		{"/api/v1/books/42/cover", "owner", c.Origin, "multipart/form-data; boundary=test", 204},
 		{"/api/v1/manage/jobs", "owner", c.Origin, "multipart/form-data; boundary=test", 415},
 		{"/api/v1/manage/jobs", "owner", c.Origin, "application/json", 413},
 	} {

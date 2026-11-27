@@ -70,7 +70,9 @@ func (c Config) Wrap(next http.Handler) http.Handler {
 			Error(w, 403, "forbidden", "无权访问")
 			return
 		}
-		upload := r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads"
+		isBookCoverUpload := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/books/") && strings.HasSuffix(r.URL.Path, "/cover") && strings.Count(r.URL.Path, "/") == 5
+		isManageUpload := r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads"
+		upload := isManageUpload || isBookCoverUpload
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != c.Origin {
 				Error(w, 403, "invalid_origin", "请求来源不受信任")
@@ -83,8 +85,10 @@ func (c Config) Wrap(next http.Handler) http.Handler {
 			}
 		}
 		limit := int64(1024 * 1024)
-		if upload {
+		if isManageUpload {
 			limit = 523 << 20 // 512 MiB TXT + 6 MiB image + 4 MiB metadata + framing.
+		} else if isBookCoverUpload {
+			limit = 8 << 20 // 6 MiB cover image + multipart framing.
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

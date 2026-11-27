@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -57,4 +59,57 @@ func (a manageAPI) importCover(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	w.Header().Set("Content-Type", "image/jpeg")
 	http.ServeContent(w, r, "cover.jpg", time.Time{}, f)
+}
+
+func (a manageAPI) uploadCover(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	id, err := integer(r.PathValue("id"), 0, 1, 1<<53-1)
+	if err != nil {
+		gateway.Error(w, 400, "invalid_book", "作品编号无效")
+		return
+	}
+	parts, err := r.MultipartReader()
+	if err != nil {
+		gateway.Error(w, 400, "invalid_upload", "上传表单无效")
+		return
+	}
+	var cover []byte
+	seen := false
+	for {
+		part, err := parts.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			gateway.Error(w, 400, "invalid_upload", "封面上传中断，请重试")
+			return
+		}
+		if part.FormName() != "cover" || seen {
+			gateway.Error(w, 400, "invalid_upload", "仅接受单个 cover 图片字段")
+			return
+		}
+		seen = true
+		data, readErr := io.ReadAll(io.LimitReader(part, management.MaxUploadCover+1))
+		_ = part.Close()
+		if readErr != nil || int64(len(data)) > management.MaxUploadCover || len(data) == 0 {
+			gateway.Error(w, 400, "invalid_upload", "封面必须为 1 字节至 6 MiB 的图片")
+			return
+		}
+		cover = data
+	}
+	if !seen {
+		gateway.Error(w, 400, "invalid_upload", "请选择封面图片")
+		return
+	}
+	updatedAt, err := a.jobs.SetCover(r.Context(), id, cover)
+	if err != nil {
+		manageError(w, err)
+		return
+	}
+	jsonResponse(w, map[string]any{
+		"bookId":   id,
+		"coverUrl": fmt.Sprintf("/api/v1/books/%d/cover?v=%d", id, updatedAt),
+	})
 }

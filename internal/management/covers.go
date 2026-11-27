@@ -26,6 +26,12 @@ import (
 	"golang.org/x/net/html"
 )
 
+var (
+	editionSuffix = regexp.MustCompile(`(?i)[（(\[【](?:精校|校对|全本|完结|完本|修订|无删减|完整|txt|epub|精排|排版|插图)[^）)】\]]*[）)】\]]$`)
+	authorPrefix  = regexp.MustCompile(`^[\[【(（](?:中|中国|日|韩|美|英|法|俄|清|明|唐|宋|元|民国)[\]】)）]\s*`)
+	authorSuffix  = regexp.MustCompile(`\s*(?:著|编著|原著|编|译|绘)$`)
+)
+
 func identity(value string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || strings.ContainsRune("《》〈〉（）()[]【】·:：,，.。_-", r) {
@@ -34,8 +40,25 @@ func identity(value string) string {
 		return unicode.ToLower(r)
 	}, value)
 }
+func titleIdentity(value string) string {
+	v := strings.TrimSpace(value)
+	for {
+		next := strings.TrimSpace(editionSuffix.ReplaceAllString(v, ""))
+		if next == v {
+			break
+		}
+		v = next
+	}
+	return identity(v)
+}
+func authorIdentity(value string) string {
+	v := strings.TrimSpace(value)
+	v = authorPrefix.ReplaceAllString(v, "")
+	v = authorSuffix.ReplaceAllString(v, "")
+	return identity(v)
+}
 func matched(b Metadata, title, author string) bool {
-	return identity(b.Title) != "" && identity(b.Author) != "" && identity(b.Title) == identity(title) && identity(b.Author) == identity(author)
+	return titleIdentity(b.Title) != "" && authorIdentity(b.Author) != "" && titleIdentity(b.Title) == titleIdentity(title) && authorIdentity(b.Author) == authorIdentity(author)
 }
 func qidianCover(body []byte, b Metadata) (string, error) {
 	var data struct {
@@ -56,7 +79,7 @@ func qidianCover(body []byte, b Metadata) (string, error) {
 			if err != nil || id < 1 {
 				return "", fmt.Errorf("来源封面编号无效")
 			}
-			return fmt.Sprintf("https://bookcover.yuewen.com/qdbimg/349573/%d/300", id), nil
+			return fmt.Sprintf("https://bookcover.yuewen.com/qdbimg/349573/%d/600", id), nil
 		}
 	}
 	return "", nil
@@ -138,10 +161,90 @@ func doubanCover(body []byte, b Metadata) (string, error) {
 	}
 	for _, c := range records {
 		if matched(b, c.Title, c.Author) {
-			return c.Image, nil
+			return strings.Replace(c.Image, "/view/subject/s/public/", "/view/subject/l/public/", 1), nil
 		}
 	}
 	return "", nil
+}
+func (m *Manager) removeOldCover(bookID int64, oldPath sql.NullString, newPath string) {
+	if !oldPath.Valid || oldPath.String == "" || oldPath.String == newPath {
+		return
+	}
+	if strings.HasPrefix(oldPath.String, fmt.Sprintf("%d-", bookID)) {
+		_ = m.Covers.Remove(oldPath.String)
+	}
+}
+func (m *Manager) saveCoverAsset(ctx context.Context, bookID int64, sourceURL string, data []byte, expectedObserved sql.NullString, jobID string, expectedMeta *Metadata) (string, int64, error) {
+	sum := sha256.Sum256(data)
+	name := fmt.Sprintf("%d-%s.jpg", bookID, hex.EncodeToString(sum[:8]))
+	if err := writeAtomic(m.Covers, name, data); err != nil {
+		return "", 0, err
+	}
+	tx, err := m.DB.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return "", 0, err
+	}
+	defer tx.Rollback()
+	if jobID != "" {
+		var status string
+		if err := tx.QueryRowContext(ctx, `SELECT status FROM library_jobs WHERE id=?`, jobID).Scan(&status); err != nil {
+			return "", 0, err
+		}
+		if status != "running" {
+			return "", 0, ErrConflict
+		}
+	}
+	if expectedMeta != nil {
+		var title, author string
+		if err := tx.QueryRowContext(ctx, `SELECT title,author FROM books WHERE id=?`, bookID).Scan(&title, &author); err != nil {
+			return "", 0, err
+		}
+		if title != expectedMeta.Title || author != expectedMeta.Author {
+			return "", 0, ErrConflict
+		}
+	}
+	var current sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT path FROM cover_assets WHERE book_id=?)`, bookID).Scan(&current); err != nil {
+		return "", 0, err
+	}
+	if current != expectedObserved {
+		return "", 0, ErrConflict
+	}
+	now := time.Now().UnixMilli()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO cover_assets VALUES(?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET path=excluded.path,source_url=excluded.source_url,updated_at=excluded.updated_at`, bookID, name, sourceURL, now); err != nil {
+		return "", 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", 0, err
+	}
+	m.removeOldCover(bookID, expectedObserved, name)
+	return name, now, nil
+}
+func (m *Manager) SetCover(ctx context.Context, bookID int64, raw []byte) (int64, error) {
+	if bookID < 1 {
+		return 0, fmt.Errorf("作品编号无效")
+	}
+	if len(raw) == 0 || len(raw) > MaxUploadCover {
+		return 0, fmt.Errorf("封面必须为 1 字节至 6 MiB 的图片")
+	}
+	var count int
+	if err := m.DB.Read.QueryRowContext(ctx, `SELECT count(*) FROM books WHERE id=?`, bookID).Scan(&count); err != nil {
+		return 0, err
+	}
+	if count != 1 {
+		return 0, sql.ErrNoRows
+	}
+	data, err := thumbnail(raw)
+	if err != nil {
+		return 0, err
+	}
+	var observed sql.NullString
+	if err := m.DB.Read.QueryRowContext(ctx, `SELECT (SELECT path FROM cover_assets WHERE book_id=?)`, bookID).Scan(&observed); err != nil {
+		return 0, err
+	}
+	sum := sha256.Sum256(data)
+	_, updatedAt, err := m.saveCoverAsset(ctx, bookID, "upload:sha256:"+hex.EncodeToString(sum[:]), data, observed, "", nil)
+	return updatedAt, err
 }
 func (m *Manager) cover(ctx context.Context, j Job) (any, error) {
 	if !j.Input.Refresh {
@@ -158,7 +261,7 @@ func (m *Manager) cover(ctx context.Context, j Job) (any, error) {
 	if err := m.DB.Read.QueryRowContext(ctx, `SELECT title,author FROM books WHERE id=?`, j.Input.BookID).Scan(&b.Title, &b.Author); err != nil {
 		return nil, err
 	}
-	if identity(b.Author) == "" {
+	if authorIdentity(b.Author) == "" {
 		return nil, fmt.Errorf("请先补充作者，以免匹配到同名作品")
 	}
 	lookups := []struct {
@@ -194,45 +297,53 @@ func (m *Manager) cover(ctx context.Context, j Job) (any, error) {
 			last = err
 			continue
 		}
-		sum := sha256.Sum256(data)
-		name := fmt.Sprintf("%d-%s.jpg", j.Input.BookID, hex.EncodeToString(sum[:8]))
-		if err := writeAtomic(m.Covers, name, data); err != nil {
-			return nil, err
-		}
 		// A metadata edit while downloading invalidates the identity match.
-		tx, err := m.DB.Write.BeginTx(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		defer tx.Rollback()
-		var status string
-		if err := tx.QueryRowContext(ctx, `SELECT status FROM library_jobs WHERE id=?`, j.ID).Scan(&status); err != nil {
-			return nil, err
-		}
-		if status != "running" {
-			return nil, ErrConflict
-		}
-		var title, author string
-		if err := tx.QueryRowContext(ctx, `SELECT title,author FROM books WHERE id=?`, j.Input.BookID).Scan(&title, &author); err != nil {
-			return nil, err
-		}
-		if title != b.Title || author != b.Author {
-			return nil, ErrConflict
-		}
-		var current sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT (SELECT path FROM cover_assets WHERE book_id=?)`, j.Input.BookID).Scan(&current); err != nil {
-			return nil, err
-		}
-		if current != observed {
-			return nil, ErrConflict
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO cover_assets VALUES(?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET path=excluded.path,source_url=excluded.source_url,updated_at=excluded.updated_at`, j.Input.BookID, name, candidate, time.Now().UnixMilli()); err != nil {
-			return nil, err
-		}
-		if err = tx.Commit(); err != nil {
+		if _, _, err := m.saveCoverAsset(ctx, j.Input.BookID, candidate, data, observed, j.ID, &b); err != nil {
 			return nil, err
 		}
 		return map[string]any{"bookId": j.Input.BookID, "source": source.name}, nil
+	}
+	// Fall back to enabled book sources that define both search and book.cover.
+	if sources, err := m.Sources(ctx); err == nil {
+		checked := 0
+		for _, s := range sources {
+			if checked >= 3 || !s.Enabled || s.Config.Search == nil || s.Config.Book.Cover.Selector == "" {
+				continue
+			}
+			checked++
+			snap := s.snapshot()
+			candidates, err := m.searchOne(ctx, snap, b.Title, b.Author)
+			if err != nil {
+				last = err
+				continue
+			}
+			for _, c := range candidates {
+				if !matched(b, c.Title, c.Author) {
+					continue
+				}
+				book, err := m.fetchSourceBook(ctx, snap, c.URL)
+				if err != nil || book.CoverURL == "" {
+					if err != nil {
+						last = err
+					}
+					continue
+				}
+				imgBody, err := m.Remote.SourceAsset(ctx, snap, book.CoverURL, MaxUploadCover)
+				if err != nil {
+					last = err
+					continue
+				}
+				data, err := thumbnail(imgBody)
+				if err != nil {
+					last = err
+					continue
+				}
+				if _, _, err := m.saveCoverAsset(ctx, j.Input.BookID, book.CoverURL, data, observed, j.ID, &b); err != nil {
+					return nil, err
+				}
+				return map[string]any{"bookId": j.Input.BookID, "source": s.ID}, nil
+			}
+		}
 	}
 	if last != nil {
 		return nil, last
@@ -249,18 +360,18 @@ func thumbnail(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("来源图片无法解码")
 	}
 	w, h := config.Width, config.Height
-	if w > 300 {
-		h = max(1, h*300/w)
-		w = 300
+	if w > 450 {
+		h = max(1, h*450/w)
+		w = 450
 	}
-	if h > 480 {
-		w = max(1, w*480/h)
-		h = 480
+	if h > 675 {
+		w = max(1, w*675/h)
+		h = 675
 	}
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.CatmullRom.Scale(out, out.Bounds(), im, im.Bounds(), draw.Src, nil)
 	var b bytes.Buffer
-	if err := jpeg.Encode(&b, out, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&b, out, &jpeg.Options{Quality: 86}); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
@@ -268,10 +379,15 @@ func thumbnail(data []byte) ([]byte, error) {
 
 // Cover resolves only database-selected paths inside the dedicated image root.
 func (m *Manager) Cover(ctx context.Context, id int64) (*os.File, string, error) {
+	f, media, _, _, err := m.CoverInfo(ctx, id)
+	return f, media, err
+}
+
+func (m *Manager) CoverInfo(ctx context.Context, id int64) (*os.File, string, time.Time, string, error) {
 	var current, legacy sql.NullString
 	err := m.DB.Read.QueryRowContext(ctx, `SELECT a.path,c.legacy_path FROM books b LEFT JOIN cover_assets a ON a.book_id=b.id LEFT JOIN covers c ON c.book_id=b.id WHERE b.id=? AND b.status='APPROVED'`, id).Scan(&current, &legacy)
 	if err != nil {
-		return nil, "", err
+		return nil, "", time.Time{}, "", err
 	}
 	for _, name := range []string{current.String, strings.TrimPrefix(legacy.String, "/covers/")} {
 		if name == "" || strings.ContainsAny(name, ":\\") || strings.HasPrefix(name, "/") {
@@ -299,7 +415,8 @@ func (m *Manager) Cover(ctx context.Context, id int64) (*os.File, string, error)
 			f.Close()
 			continue
 		}
-		return f, "image/" + format, nil
+		etag := fmt.Sprintf(`"%s-%d"`, path.Base(name), stat.Size())
+		return f, "image/" + format, stat.ModTime(), etag, nil
 	}
-	return nil, "", sql.ErrNoRows
+	return nil, "", time.Time{}, "", sql.ErrNoRows
 }

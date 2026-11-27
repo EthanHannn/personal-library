@@ -56,6 +56,7 @@ func (a manageAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/manage/cover-batch", a.coverBatch)
 	mux.HandleFunc("POST /api/v1/manage/jobs/{id}/{action}", a.action)
 	mux.HandleFunc("GET /api/v1/books/{id}/cover", a.cover)
+	mux.HandleFunc("POST /api/v1/books/{id}/cover", a.uploadCover)
 	mux.HandleFunc("POST /api/v1/books/{id}/cover-jobs", a.enqueueCover)
 }
 func (a manageAPI) available(w http.ResponseWriter) bool {
@@ -171,14 +172,15 @@ func (a manageAPI) cover(w http.ResponseWriter, r *http.Request) {
 		gateway.Error(w, 400, "invalid_book", "作品编号无效")
 		return
 	}
-	f, media, err := a.jobs.Cover(r.Context(), id)
+	f, media, modTime, etag, err := a.jobs.CoverInfo(r.Context(), id)
 	if err != nil {
 		gateway.Error(w, 404, "not_found", "暂无真实封面")
 		return
 	}
 	defer f.Close()
 	w.Header().Set("Content-Type", media)
-	http.ServeContent(w, r, "cover", time.Time{}, f)
+	w.Header().Set("ETag", etag)
+	http.ServeContent(w, r, "cover", modTime, f)
 }
 
 const realCoverPredicate = `(EXISTS(SELECT 1 FROM cover_assets WHERE book_id=b.id) OR EXISTS(SELECT 1 FROM covers WHERE book_id=b.id AND legacy_path LIKE '/covers/%' AND (legacy_path LIKE '%.jpg' OR legacy_path LIKE '%.jpeg' OR legacy_path LIKE '%.png' OR legacy_path LIKE '%.webp' OR legacy_path LIKE '%.gif')))`

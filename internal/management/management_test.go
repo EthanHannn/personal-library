@@ -297,7 +297,7 @@ func TestRealCoverMatchingValidationAndPreservation(t *testing.T) {
 	}
 	cfg, _, err := image.DecodeConfig(f)
 	f.Close()
-	if err != nil || media != "image/jpeg" || cfg.Width != 300 || cfg.Height != 450 {
+	if err != nil || media != "image/jpeg" || cfg.Width != 450 || cfg.Height != 675 {
 		t.Fatal(cfg, media, err)
 	}
 	j = enqueue(t, m, "cover", Input{BookID: 1})
@@ -345,6 +345,77 @@ func TestRealCoverMatchingValidationAndPreservation(t *testing.T) {
 	}
 	if _, err := qidianCover(page(map[string]any{"bookInfo": map[string]any{"records": []any{map[string]any{"bid": 1, "bName": "书名", "bAuth": "别人"}}}}), Metadata{Title: "书名", Author: "作者"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCoverLooseMatchCooldownBypassSourceFallbackAndSetCover(t *testing.T) {
+	m, _ := fixture(t)
+	ctx := context.Background()
+	if !matched(Metadata{Title: "凡人修仙传（精校版）", Author: "忘语"}, "凡人修仙传", "[中] 忘语 著") {
+		t.Fatal("expected normalized cover identity match")
+	}
+	if matched(Metadata{Title: "凡人修仙传", Author: "忘语"}, "凡人修仙传", "别人") {
+		t.Fatal("matched wrong author")
+	}
+	if _, err := m.DB.Write.Exec(`INSERT INTO books VALUES(10,'自定义封面书','作者丙','','','','','APPROVED',NULL,NULL,NULL,0,0,0,0,0);INSERT INTO rating_snapshots VALUES(10,0,0,0,0,0,0,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an old failed 30-day cooldown job; manual Refresh=true must enqueue with next_at=0.
+	future := time.Now().Add(20 * 24 * time.Hour).UnixMilli()
+	if _, err := m.DB.Write.Exec(`INSERT INTO library_jobs(id,kind,dedupe,status,payload,next_at,created_at,updated_at) VALUES('old-fail','cover','10','failed','{}',?,1,1)`, future); err != nil {
+		t.Fatal(err)
+	}
+	tpl := SourceTemplates()[0].Config
+	tpl.Book.Cover = attr(`meta[property="og:image"]`, "content")
+	if _, err := m.SaveSource(ctx, "", 0, true, tpl); err != nil {
+		t.Fatal(err)
+	}
+	var imgBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 120, 180))
+	img.Set(1, 1, color.White)
+	_ = png.Encode(&imgBuf, img)
+	m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "m.qidian.com", "book.qq.com", "book.douban.com":
+			return response(200, []byte(`[]`)), nil
+		case "example.com":
+			if strings.HasPrefix(r.URL.Path, "/search") {
+				return response(200, []byte(`<div class="book"><a class="title" href="/book">自定义封面书</a><span class="author">作者丙</span></div>`)), nil
+			}
+			if r.URL.Path == "/book" {
+				return response(200, []byte(`<meta property="og:image" content="/cover.png"><h1>自定义封面书</h1><span class="author">作者丙</span>`)), nil
+			}
+			if r.URL.Path == "/cover.png" {
+				return response(200, imgBuf.Bytes()), nil
+			}
+		}
+		return response(404, nil), nil
+	})
+	j := enqueue(t, m, "cover", Input{BookID: 10, Refresh: true})
+	if j.NextAt != 0 {
+		t.Fatalf("manual refresh inherited stale cooldown: %d", j.NextAt)
+	}
+	m.RunOne(ctx)
+	state(t, m, j.ID, "completed")
+	var firstPath string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=10`).Scan(&firstPath); err != nil || firstPath == "" {
+		t.Fatalf("fallback cover not saved: %v", err)
+	}
+	// Replace via SetCover and ensure old file is cleaned up.
+	var imgBuf2 bytes.Buffer
+	img2 := image.NewRGBA(image.Rect(0, 0, 200, 300))
+	img2.Set(2, 2, color.Black)
+	_ = png.Encode(&imgBuf2, img2)
+	if _, err := m.SetCover(ctx, 10, imgBuf2.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	var secondPath string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=10`).Scan(&secondPath); err != nil || secondPath == firstPath {
+		t.Fatalf("SetCover did not update path: %q vs %q err=%v", secondPath, firstPath, err)
+	}
+	if f, err := m.Covers.Open(firstPath); err == nil {
+		f.Close()
+		t.Fatalf("old cover %s was not removed", firstPath)
 	}
 }
 func TestRestartResumesConfirmationAndQueuePagingTies(t *testing.T) {

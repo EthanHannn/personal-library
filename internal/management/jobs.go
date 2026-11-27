@@ -183,10 +183,13 @@ func (m *Manager) Enqueue(ctx context.Context, kind string, in Input) (Job, erro
 	if count >= 40 {
 		return Job{}, fmt.Errorf("待处理任务已满，请先确认或取消预览")
 	}
-	// Repeated failed lookups cannot avoid the retry delay by creating new jobs.
+	// Repeated failed lookups cannot avoid the retry delay by creating new jobs,
+	// except when the reader explicitly requests a manual cover refresh.
 	var next int64
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(next_at),0) FROM library_jobs WHERE kind=? AND dedupe=?`, kind, dedupe).Scan(&next); err != nil {
-		return Job{}, err
+	if !(kind == "cover" && in.Refresh) {
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(next_at),0) FROM library_jobs WHERE kind=? AND dedupe=?`, kind, dedupe).Scan(&next); err != nil {
+			return Job{}, err
+		}
 	}
 	id := rand.Text()
 	now := time.Now().UnixMilli()
