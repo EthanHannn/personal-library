@@ -2,15 +2,15 @@
 import type { ContentBlock } from '../../api'
 import AppIcon from '../ui/AppIcon.vue'
 
-defineProps<{ book: ContentBlock['book'] | null; bookId: number; chapter: number; previous: number | null; next: number | null; blocked: boolean; inShelf: boolean; speaking: boolean }>()
-const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory' | 'settings' | 'tts']; 'toggle-work': [] }>()
+defineProps<{ book: ContentBlock['book'] | null; bookId: number; chapter: number; previous: number | null; next: number | null; blocked: boolean; inShelf: boolean; speaking: boolean; shelfPending?: boolean }>()
+const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory' | 'settings' | 'tts']; 'toggle-work': []; 'toggle-shelf': [] }>()
 </script>
 
 <template>
   <header class="reader-toolbar">
     <div class="reader-title-row">
       <RouterLink class="reader-back" :to="`/book/${bookId}`" aria-label="返回书目详情"><AppIcon name="arrow-left" /></RouterLink>
-      <div class="reader-book"><strong>{{ book?.title ?? '正在打开书页…' }}</strong><span class="reader-muted">{{ book?.author }}<template v-if="inShelf"> · 已在书架</template></span></div>
+      <div class="reader-book"><strong>{{ book?.title ?? '正在打开书页…' }}</strong><span class="reader-muted">{{ book?.author }}<button v-if="book" type="button" class="reader-shelf-toggle" :disabled="blocked || shelfPending" :aria-pressed="inShelf" @click="emit('toggle-shelf')">{{ inShelf ? ' · 已在书架' : ' · + 书架' }}</button></span></div>
       <span class="reader-count">{{ chapter }} / {{ book?.chapterCount ?? '—' }}</span>
     </div>
   </header>
@@ -32,6 +32,8 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
 .reader-book { display: grid; gap: 4px; min-width: 0; flex: 1; }
 .reader-book strong { font-family: var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-book span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-shelf-toggle { border: 0; background: transparent; padding: 0; color: var(--reader-accent); font: inherit; cursor: pointer; }
+.reader-shelf-toggle:disabled { opacity: .5; cursor: default; }
 .reader-count { white-space: nowrap; font-size: 12px; color: var(--reader-muted); font-variant-numeric: tabular-nums; }
 .reader-navigation { order: 10; display: grid; grid-template-columns: repeat(6, minmax(0, 110px)); justify-content: center; gap: 6px; padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--reader-border); background: var(--reader-paper); flex-shrink: 0; }
 .reader-control { display: flex; gap: 7px; align-items: center; justify-content: center; min-height: 48px; padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--reader-text); font-size: 13px; transition: background-color .15s; }

@@ -94,3 +94,31 @@ it('retries a pending local position after a network failure without replacing i
     expect(record.draft).toBeNull(); expect(record.pending).toBeNull()
   })
 })
+
+it('supports chapter-end navigation, immersive chrome toggling, and shelf toggling', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.endsWith('/shelf') && options?.method === 'PUT') return response({ bookId: 305, inShelf: true })
+    if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 1, updatedAt: 124 } })
+    const chapter = path.includes('chapter=2') ? 2 : 1
+    return response({ ...reading(chapter), progress: null })
+  }))
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) }] })
+  await router.push('/read/305'); await router.isReady()
+  const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
+  await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+
+  // Toggle shelf directly from reader toolbar
+  await wrapper.get('button.reader-shelf-toggle').trigger('click')
+  await vi.waitFor(() => expect(wrapper.get('button.reader-shelf-toggle').text()).toContain('已在书架'))
+
+  // Tap reading canvas to hide/show toolbar chrome
+  await wrapper.get('.reader-scroll').trigger('click')
+  expect(wrapper.find('.reader-toolbar').exists()).toBe(false)
+  await wrapper.get('.reader-scroll').trigger('click')
+  expect(wrapper.find('.reader-toolbar').exists()).toBe(true)
+
+  // Navigate using chapter-end button
+  await wrapper.get('.reader-end-nav button.primary').trigger('click')
+  await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
+  wrapper.unmount()
+})

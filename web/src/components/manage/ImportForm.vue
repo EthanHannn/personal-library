@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Job, Metadata } from '../../manage'
 import { useMutation } from '../../composables/useMutation'
 import RequestStatus from '../RequestStatus.vue'
@@ -12,10 +12,22 @@ const mode = shallowRef(props.initialPath ? 'path' : 'upload')
 const txt = shallowRef<File | null>(null)
 const cover = shallowRef<File | null>(null)
 const coverPreview = shallowRef('')
+const detectedEncoding = shallowRef('')
+const uploadSeconds = shallowRef(0)
 const draggingTxt = shallowRef(false)
 const draggingCover = shallowRef(false)
 const validation = shallowRef('')
 const { pending, error, run } = useMutation()
+let detectGen = 0
+let uploadTimer = 0
+
+watch(pending, active => {
+  clearInterval(uploadTimer)
+  uploadSeconds.value = 0
+  if (active && mode.value === 'upload') {
+    uploadTimer = window.setInterval(() => { uploadSeconds.value++ }, 1000)
+  }
+})
 
 function revokeCoverPreview() {
   if (coverPreview.value) {
@@ -23,12 +35,46 @@ function revokeCoverPreview() {
     coverPreview.value = ''
   }
 }
-onBeforeUnmount(revokeCoverPreview)
+onBeforeUnmount(() => { revokeCoverPreview(); clearInterval(uploadTimer) })
+
+async function detectTxtEncoding(file: File, gen: number) {
+  if (typeof file.slice !== 'function') return
+  try {
+    const sampleSize = Math.min(65536, file.size)
+    const slice = file.slice(0, sampleSize)
+    if (typeof slice.arrayBuffer !== 'function') return
+    const bytes = new Uint8Array(await slice.arrayBuffer())
+    if (gen !== detectGen) return
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      form.value.encoding = 'utf-8'
+      detectedEncoding.value = '已自动识别为 UTF-8（含 BOM）'
+      return
+    }
+    let end = bytes.length
+    if (file.size > sampleSize) {
+      while (end > 0 && (bytes[end - 1]! & 0xc0) === 0x80) end--
+      if (end > 0 && (bytes[end - 1]! & 0x80) !== 0) end--
+    }
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end))
+      form.value.encoding = 'utf-8'
+      detectedEncoding.value = '已自动识别为 UTF-8（可手动调整）'
+    } catch {
+      form.value.encoding = 'gb18030'
+      detectedEncoding.value = '已自动识别为 GB18030 / GBK（可手动调整）'
+    }
+  } catch {
+    // Keep manual selection if browser slice/decode fails.
+  }
+}
 
 function applyFile(kind: 'txt' | 'cover', file: File | null) {
   if (kind === 'txt') {
     txt.value = file
+    detectedEncoding.value = ''
+    detectGen++
     if (file && !form.value.title) form.value.title = file.name.replace(/\.txt$/i, '')
+    if (file) void detectTxtEncoding(file, detectGen)
   } else {
     cover.value = file
     revokeCoverPreview()
@@ -120,12 +166,12 @@ async function submit() {
       <p class="muted">封面会在确认入库时绑定；未选择时保留书目原有封面，也可稍后自动补全。</p>
     </template>
     <label v-else>TXT 相对路径<input v-model="form.path" required maxlength="1000" placeholder="例如：新书/作品.txt" :disabled="pending"></label>
-    <label>文件编码<select v-model="form.encoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select></label>
+    <label>文件编码<select v-model="form.encoding" @change="detectedEncoding = ''"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>
     <div class="form-pair"><label>书名<input v-model="form.title" required maxlength="200"></label><label>作者<input v-model="form.author" maxlength="200"></label></div>
     <div class="form-pair"><label>主分类<input v-model="form.tag1" maxlength="100"></label><label>副分类<input v-model="form.tag2" maxlength="100"></label></div>
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>
     <p v-if="validation" class="form-feedback" role="alert">{{ validation }}</p>
-    <button class="button" :disabled="pending">{{ pending ? (mode === 'upload' ? '正在上传，请稍候…' : '正在创建…') : '生成导入预览' }}</button>
+    <button class="button" :disabled="pending">{{ pending ? (mode === 'upload' ? (uploadSeconds > 0 ? `正在上传（已用时 ${uploadSeconds} 秒）…` : '正在上传，请稍候…') : '正在创建…') : '生成导入预览' }}</button>
   </form>
   <RequestStatus :pending="false" :error="error" @retry="submit" />
 </template>

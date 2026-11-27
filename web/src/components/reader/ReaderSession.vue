@@ -29,6 +29,8 @@ const progress = useReadingProgress(props.bookId)
 const prefs = useReaderPreferences()
 const viewport = useTemplateRef('viewport')
 const panel = shallowRef<'directory' | 'settings' | 'tts' | null>(null)
+const chromeHidden = shallowRef(false)
+const shelfPending = shallowRef(false)
 const recovery = shallowRef(false)
 const checkingSession = shallowRef(false)
 const visibleIndex = shallowRef(0)
@@ -53,6 +55,7 @@ const workDoc = workDocument()
 const workHeading = computed(() => formatWorkHeading(chapter.value, loader.state.value?.content?.chapter.title ?? ''))
 const wordCount = computed(() => paragraphs.value.reduce((total, paragraph) => total + Array.from(paragraph.text.replace(/\s+/g, '')).length, 0))
 const workPages = computed(() => Math.max(1, Math.ceil(wordCount.value / 850)))
+const workPage = computed(() => Math.min(workPages.value, Math.max(1, Math.ceil(((visibleIndex.value + 1) / Math.max(1, paragraphs.value.length)) * workPages.value))))
 const workHint = shallowRef(false)
 const panelTitle = computed(() => ({ directory: '章节目录', settings: '阅读设置', tts: '语音朗读' })[panel.value ?? 'directory'])
 let generation = 0
@@ -173,7 +176,26 @@ async function settings(value: Preferences) {
 }
 
 function toggleWorkMode(value = !workMode.value) {
+  if (value) chromeHidden.value = false
   return settings({ ...prefs.preferences.value, workMode: value })
+}
+
+async function toggleShelf() {
+  if (!loader.state.value || blocked.value || shelfPending.value) return
+  const next = !loader.state.value.inShelf
+  shelfPending.value = true
+  try {
+    await requestJSON(`/api/v1/books/${props.bookId}/shelf`, {
+      method: next ? 'PUT' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    if (loader.state.value) loader.state.value = { ...loader.state.value, inShelf: next }
+  } catch {
+    // Transient errors leave shelf state unchanged; auth loss emits library:auth-lost.
+  } finally {
+    shelfPending.value = false
+  }
 }
 
 function keyboard(event: KeyboardEvent) {
@@ -199,7 +221,8 @@ async function visibility() {
 }
 function leave() { snapshot(); void progress.persist(); void progress.flush(true); tts.stop(); loader.pausePrefetch() }
 watch(() => route.query.c, () => { void open() }, { immediate: true })
-watch(blocked, value => { if (value) { panel.value = null; tts.stop(); loader.pausePrefetch() } })
+watch(blocked, value => { if (value) { panel.value = null; chromeHidden.value = false; tts.stop(); loader.pausePrefetch() } })
+watch(panel, value => { if (value) chromeHidden.value = false })
 onMounted(() => { window.addEventListener('keydown', keyboard); window.addEventListener('pagehide', leave); document.addEventListener('visibilitychange', visibility) })
 onBeforeRouteLeave(async () => { snapshot(); await progress.persist(); void progress.flush(true); tts.stop() })
 onBeforeUnmount(() => {
@@ -215,11 +238,11 @@ onBeforeUnmount(() => {
 <template>
   <section class="reader-session" :class="{ 'work-mode': workMode }" :style="prefs.style.value">
     <WorkModeHeader v-if="workMode" :file-name="workDoc.fileName" :chapter="chapter" :chapter-count="loader.state.value?.book.chapterCount ?? 0" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @navigate="navigate" @panel="panel = $event" @exit="toggleWorkMode(false)" />
-    <ReaderToolbar v-else :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false" :blocked="blocked" :speaking="tts.status.value === 'playing'" @navigate="navigate" @panel="panel = $event" @toggle-work="toggleWorkMode(true)" />
+    <ReaderToolbar v-else-if="!chromeHidden" :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false" :blocked="blocked" :speaking="tts.status.value === 'playing'" :shelf-pending="shelfPending" @navigate="navigate" @panel="panel = $event" @toggle-work="toggleWorkMode(true)" @toggle-shelf="toggleShelf" />
     <ReaderNotice :book-id="bookId" :expired="progress.expired.value" :taken="progress.taken.value" :storage-unavailable="progress.storageError.value" :conflict="progress.conflict.value" :recovery="recovery" :error="loader.error.value" @choose="choose" @restart="restart" @retry="open" />
-    <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :heading="workMode ? workHeading : undefined" :document-title="workDoc.title" :document-meta="workDoc.meta" :variant="workMode ? 'work' : 'reader'" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :loading="loader.loading.value" @position="progress.capture" @visible="visibleIndex = $event" @more="more" />
+    <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :heading="workMode ? workHeading : undefined" :document-title="workDoc.title" :document-meta="workDoc.meta" :variant="workMode ? 'work' : 'reader'" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :loading="loader.loading.value" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @position="progress.capture" @visible="visibleIndex = $event" @more="more" @navigate="navigate" @toggle-chrome="chromeHidden = !chromeHidden" />
     <div v-else class="reader-empty" role="status">{{ loader.loading.value ? '正在翻开书页…' : '请选择章节或恢复阅读位置' }}</div>
-    <WorkModeStatusBar v-if="workMode" :page="1" :pages="workPages" :words="wordCount" />
+    <WorkModeStatusBar v-if="workMode" :page="workPage" :pages="workPages" :words="wordCount" />
     <Transition name="work-hint">
       <div v-if="workHint" class="work-hint" role="status">搬砖模式已开启 · 按 Esc 或右上角 × 退出</div>
     </Transition>

@@ -352,3 +352,49 @@ INSERT INTO comments VALUES('c1','旧评论','r',1,NULL,0,0,123,123);`); err != 
 		t.Fatal("broken foreign keys after v6 migration")
 	}
 }
+
+func TestUpgradeV6CreatesCatalogIndexes(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v6.db")
+	db, err := Connect(ctx, path, "rwc", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	for version := 1; version <= 6; version++ {
+		raw, checksum, err := migration(version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations VALUES(?,?,0)`, version, checksum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO books VALUES(1,'测试书','测试作者','玄幻','','','简介','APPROVED',NULL,NULL,NULL,1,100,1,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if err := Migrate(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	for _, idx := range []string{"books_catalog_tag1", "books_author", "books_title_author"} {
+		var found int
+		if err := upgraded.Read.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&found); err != nil || found != 1 {
+			t.Fatalf("missing index %s: %d %v", idx, found, err)
+		}
+	}
+	var title string
+	if err := upgraded.Read.QueryRow(`SELECT title FROM books WHERE id=1`).Scan(&title); err != nil || title != "测试书" {
+		t.Fatalf("book altered after v7 migration: %q %v", title, err)
+	}
+}

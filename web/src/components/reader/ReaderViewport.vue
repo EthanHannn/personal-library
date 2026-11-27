@@ -4,8 +4,8 @@ import type { Position } from '../../api'
 import { positionAt } from '../../reader/text'
 import type { Paragraph } from '../../reader/text'
 
-const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; loading: boolean }>()
-const emit = defineEmits<{ position: [position: Position]; more: []; visible: [index: number] }>()
+const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; loading: boolean; previous?: number | null; next?: number | null; blocked?: boolean }>()
+const emit = defineEmits<{ position: [position: Position]; more: []; visible: [index: number]; navigate: [chapter: number]; 'toggle-chrome': [] }>()
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
 const restoring = shallowRef(false)
 const paperFontSize = computed(() => props.variant === 'work' ? Math.min(18, Math.max(14, Math.round(props.fontSize * 0.82))) : props.fontSize)
@@ -113,12 +113,20 @@ function follow(index: number) {
   report()
 }
 
+function onCanvasClick(event: MouseEvent) {
+  if (props.variant === 'work') return
+  if (window.getSelection?.()?.toString()) return
+  const target = event.target
+  if (target instanceof Element && target.closest('button, a, input, select, textarea, label, summary')) return
+  emit('toggle-chrome')
+}
+
 defineExpose({ capture, restore, follow })
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div ref="scroller" class="reader-scroll" :class="{ 'work-canvas': variant === 'work' }" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report">
+  <div ref="scroller" class="reader-scroll" :class="{ 'work-canvas': variant === 'work' }" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report" @click="onCanvasClick">
     <article class="reader-paper" :class="{ colorized: colorize && variant !== 'work', 'work-page': variant === 'work' }" :style="{ fontSize: `${paperFontSize}px` }">
       <div v-if="variant === 'work'" class="work-doc-head">
         <p class="work-doc-kicker">综合管理部 · 内部资料</p>
@@ -131,7 +139,13 @@ onBeforeUnmount(() => clearTimeout(timer))
       </p>
       <div class="reader-block-end">
         <button v-if="hasMore" class="reader-button" :disabled="loading" @click="emit('more')">{{ loading ? '正在加载…' : variant === 'work' ? '继续阅读' : '继续本章' }}</button>
-        <p v-else class="reader-muted">{{ variant === 'work' ? '—— 本节完 ——' : '本章结束' }}</p>
+        <template v-else>
+          <p class="reader-muted">{{ variant === 'work' ? '—— 本节完 ——' : '本章结束' }}</p>
+          <div v-if="variant !== 'work' && ((previous !== null && previous !== undefined) || (next !== null && next !== undefined))" class="reader-end-nav">
+            <button v-if="previous !== null && previous !== undefined" type="button" class="reader-button" :disabled="blocked" @click="emit('navigate', previous)">上一章</button>
+            <button v-if="next !== null && next !== undefined" type="button" class="reader-button primary" :disabled="blocked" @click="emit('navigate', next)">下一章</button>
+          </div>
+        </template>
       </div>
     </article>
   </div>
@@ -146,6 +160,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .reader-paragraph.speaking, .reader-chapter-title.speaking { background: var(--reader-soft); outline: 2px solid var(--reader-border); border-radius: 3px; }
 .reader-paper ::selection { color: var(--reader-paper); background: var(--reader-accent); }
 .reader-block-end { text-align: center; margin-top: 40px; font: 14px var(--sans); }
+.reader-end-nav { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
 .colorized .token-quote { color: var(--reader-quote); }.colorized .token-bracket { color: var(--reader-bracket); }.colorized .token-punctuation { color: var(--reader-punctuation); }.colorized .token-marker { color: var(--reader-marker); }.colorized .token-number { color: var(--reader-number); }.colorized .token-english { color: var(--reader-english); }
 
 /* 搬砖模式：Word 白纸页面 */

@@ -418,6 +418,56 @@ func TestCoverLooseMatchCooldownBypassSourceFallbackAndSetCover(t *testing.T) {
 		t.Fatalf("old cover %s was not removed", firstPath)
 	}
 }
+
+func TestCleanupStagingRemovesOnlyFailedAndCancelledArtifacts(t *testing.T) {
+	m, base := fixture(t)
+	ctx := context.Background()
+	collectedDir := filepath.Join(base, "collected")
+	if _, err := m.DB.Write.Exec(`
+INSERT INTO files VALUES(1,'_collected/keep-published.txt','utf-8',4,0,printf('%064d',1));
+INSERT INTO library_jobs(id,kind,dedupe,status,payload,created_at,updated_at) VALUES
+  ('job-review','collect','d1','review','{}',1,1),
+  ('job-cancelled','collect','d2','cancelled','{}',1,1),
+  ('job-failed','import','d3','failed','{"path":"_collected/upload-dead.txt"}',1,1),
+  ('job-active-upload','import','d4','review','{"path":"_collected/upload-live.txt"}',1,1);
+`); err != nil {
+		t.Fatal(err)
+	}
+	writeCollected := func(name string, content string) {
+		if err := os.WriteFile(filepath.Join(collectedDir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeCollected("keep-published.txt", "keep")
+	writeCollected("job-review.txt", "keep-review")
+	writeCollected("job-review.source.0.part", "keep-part")
+	writeCollected("job-cancelled.txt", "drop-1")
+	writeCollected("job-cancelled.source.0.part", "drop-2")
+	writeCollected("upload-dead.txt", "drop-3")
+	writeCollected("upload-dead.json", "drop-4")
+	writeCollected("upload-live.txt", "keep-live")
+	writeCollected("old.tmp", "drop-5")
+	oldTime := time.Now().Add(-2 * time.Hour)
+	_ = os.Chtimes(filepath.Join(collectedDir, "old.tmp"), oldTime, oldTime)
+
+	report, err := m.CleanupStaging(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.RemovedFiles != 5 || report.FreedBytes == 0 {
+		t.Fatalf("unexpected cleanup report: %+v", report)
+	}
+	for _, keep := range []string{"keep-published.txt", "job-review.txt", "job-review.source.0.part", "upload-live.txt"} {
+		if _, err := os.Stat(filepath.Join(collectedDir, keep)); err != nil {
+			t.Fatalf("kept file %s removed: %v", keep, err)
+		}
+	}
+	for _, gone := range []string{"job-cancelled.txt", "job-cancelled.source.0.part", "upload-dead.txt", "upload-dead.json", "old.tmp"} {
+		if _, err := os.Stat(filepath.Join(collectedDir, gone)); !os.IsNotExist(err) {
+			t.Fatalf("stale file %s survived cleanup", gone)
+		}
+	}
+}
 func TestRestartResumesConfirmationAndQueuePagingTies(t *testing.T) {
 	m, base := fixture(t)
 	ctx := context.Background()

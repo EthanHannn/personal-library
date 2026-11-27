@@ -104,3 +104,19 @@ it('uses local real covers and falls back when the asset is unavailable', async 
     expect(wrapper.find('img').exists()).toBe(true)
   } finally { wrapper.unmount() }
 })
+
+it('auto-detects GB18030 vs UTF-8 encoding when selecting a TXT file', async () => {
+  vi.stubGlobal('fetch', vi.fn())
+  const wrapper = mount(ImportForm)
+  try {
+    const input = wrapper.get('input[type="file"]')
+    const gbkBytes = new Uint8Array([0xb5, 0xda, 0xd2, 0xbb, 0xd5, 0xc2]) // "第一章" in GB18030/GBK (invalid UTF-8)
+    const gbkFile = new File([gbkBytes], '老书.txt', { type: 'text/plain' })
+    Object.defineProperty(gbkFile, 'slice', { value: () => ({ arrayBuffer: async () => gbkBytes.buffer }) })
+    Object.defineProperty(input.element, 'files', { value: [gbkFile], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    expect(wrapper.text()).toContain('GB18030')
+    expect((wrapper.findAll('select')[1]!.element as HTMLSelectElement).value).toBe('gb18030')
+  } finally { wrapper.unmount() }
+})

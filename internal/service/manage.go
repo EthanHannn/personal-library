@@ -54,6 +54,7 @@ func (a manageAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/manage/sources/{id}", a.saveSource)
 	mux.HandleFunc("DELETE /api/v1/manage/sources/{id}", a.deleteSource)
 	mux.HandleFunc("POST /api/v1/manage/cover-batch", a.coverBatch)
+	mux.HandleFunc("POST /api/v1/manage/cleanup", a.cleanup)
 	mux.HandleFunc("POST /api/v1/manage/jobs/{id}/{action}", a.action)
 	mux.HandleFunc("GET /api/v1/books/{id}/cover", a.cover)
 	mux.HandleFunc("POST /api/v1/books/{id}/cover", a.uploadCover)
@@ -229,6 +230,22 @@ func (a manageAPI) coverBatch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(202)
 	jsonResponse(w, map[string]any{"jobs": jobs})
+}
+
+func (a manageAPI) cleanup(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	var body struct{}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	report, err := a.jobs.CleanupStaging(r.Context())
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	jsonResponse(w, report)
 }
 
 type managedBook struct {

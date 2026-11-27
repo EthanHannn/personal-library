@@ -368,3 +368,110 @@ func (m *Manager) runOneMatching(ctx context.Context, lock *sync.Mutex, filter s
 	}
 	_, _ = m.DB.Write.ExecContext(ctx, `UPDATE library_jobs SET status=?,result=?,message=?,next_at=?,updated_at=? WHERE id=? AND status='running'`, status, string(data), message, next, time.Now().UnixMilli(), j.ID)
 }
+
+type CleanupReport struct {
+	RemovedFiles int   `json:"removedFiles"`
+	FreedBytes   int64 `json:"freedBytes"`
+}
+
+func (m *Manager) CleanupStaging(ctx context.Context) (CleanupReport, error) {
+	var report CleanupReport
+	referenced := map[string]bool{}
+	fileRows, err := m.DB.Read.QueryContext(ctx, `SELECT path FROM files WHERE path LIKE '\_collected/%' ESCAPE '\'`)
+	if err != nil {
+		return report, err
+	}
+	for fileRows.Next() {
+		var p string
+		if err := fileRows.Scan(&p); err != nil {
+			fileRows.Close()
+			return report, err
+		}
+		referenced[strings.TrimPrefix(p, "_collected/")] = true
+	}
+	if err := fileRows.Err(); err != nil {
+		fileRows.Close()
+		return report, err
+	}
+	fileRows.Close()
+
+	activeJobs := map[string]bool{}
+	cleanableJobs := map[string]bool{}
+	activeUploadPrefixes := map[string]bool{}
+	cleanableUploadPrefixes := map[string]bool{}
+	jobRows, err := m.DB.Read.QueryContext(ctx, `SELECT id, status, coalesce(json_extract(payload,'$.path'),'') FROM library_jobs WHERE kind IN ('import','collect')`)
+	if err != nil {
+		return report, err
+	}
+	for jobRows.Next() {
+		var id, status, payloadPath string
+		if err := jobRows.Scan(&id, &status, &payloadPath); err != nil {
+			jobRows.Close()
+			return report, err
+		}
+		uploadStem := ""
+		if strings.HasPrefix(payloadPath, "_collected/upload-") {
+			uploadStem = strings.TrimSuffix(strings.TrimPrefix(payloadPath, "_collected/"), ".txt")
+		}
+		switch status {
+		case "queued", "running", "review":
+			activeJobs[id] = true
+			if uploadStem != "" {
+				activeUploadPrefixes[uploadStem] = true
+			}
+		case "cancelled", "failed":
+			cleanableJobs[id] = true
+			if uploadStem != "" {
+				cleanableUploadPrefixes[uploadStem] = true
+			}
+		}
+	}
+	if err := jobRows.Err(); err != nil {
+		jobRows.Close()
+		return report, err
+	}
+	jobRows.Close()
+
+	dir, err := m.Collected.Open(".")
+	if err != nil {
+		return report, err
+	}
+	entries, err := dir.ReadDir(-1)
+	dir.Close()
+	if err != nil {
+		return report, err
+	}
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return report, ctx.Err()
+		}
+		if entry.IsDir() || !entry.Type().IsRegular() {
+			continue
+		}
+		name := entry.Name()
+		if referenced[name] {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		removable := false
+		if strings.HasSuffix(name, ".tmp") {
+			removable = time.Since(info.ModTime()) > time.Hour
+		} else if strings.HasPrefix(name, "upload-") {
+			stem := strings.TrimSuffix(strings.TrimSuffix(name, ".txt"), ".json")
+			removable = cleanableUploadPrefixes[stem] && !activeUploadPrefixes[stem]
+		} else if jobID, _, ok := strings.Cut(name, "."); ok && jobID != "" {
+			removable = cleanableJobs[jobID] && !activeJobs[jobID]
+		}
+		if !removable {
+			continue
+		}
+		if m.Collected.Remove(name) == nil {
+			report.RemovedFiles++
+			report.FreedBytes += info.Size()
+		}
+	}
+	return report, nil
+}
