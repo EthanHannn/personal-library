@@ -16,7 +16,8 @@
           "intro": {"selector": "meta[property=\"og:description\"]", "attr": "content"},
           "category": {"selector": "meta[property=\"og:novel:category\"]", "attr": "content"},
           "toc": {"selector": ".gongneng a[href^=\"/newbook/\"]", "attr": "href"},
-          "status": {"selector": ".xinxi > span:nth-child(3)", "trimPrefix": "状态："}
+          "status": {"selector": ".xinxi > span:nth-child(3)", "trimPrefix": "状态："},
+          "cover": {"selector": "meta[property=\"og:image\"]", "attr": "content"}
         },
         "toc": {
           "items": ".border ul li a",

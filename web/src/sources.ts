@@ -5,9 +5,9 @@ export interface SourceConfig {
   name: string; group: string; kind: 'html' | 'json' | 'qidian'; baseUrl: string
   allowedHosts: string[]; charset: string; intervalMs: number
   search?: { url: string; form?: Record<string, string>; items: string; title: FieldRule; author: FieldRule; link: FieldRule; category?: FieldRule; latest?: FieldRule }
-  book: { title: FieldRule; author: FieldRule; intro?: FieldRule; category?: FieldRule; toc?: FieldRule; status?: FieldRule }
+  book: { title: FieldRule; author: FieldRule; intro?: FieldRule; category?: FieldRule; toc?: FieldRule; status?: FieldRule; cover?: FieldRule }
   toc: { items: string; title: FieldRule; link: FieldRule; next?: FieldRule; reverse?: boolean }
-  chapter: { title: FieldRule; content: FieldRule; next?: FieldRule; remove?: string[]; dropLines?: string[] }
+  chapter: { title: FieldRule; content: FieldRule; next?: FieldRule; remove?: string[]; dropLines?: string[]; dropPatterns?: string[] }
 }
 export interface SourceCheck {
   sourceId: string; version: number; passed: boolean; stage: string; error?: string
@@ -19,7 +19,7 @@ export interface BookSource {
 }
 export interface SourceTemplate { id: string; note: string; config: SourceConfig }
 export interface SourcesPage { sources: BookSource[]; templates: SourceTemplate[] }
-export interface SearchCandidate extends Metadata { sourceId: string; sourceName: string; sourceVersion: number; url: string; latest: string; needsReview: boolean }
+export interface SearchCandidate extends Metadata { sourceId: string; sourceName: string; sourceVersion: number; url: string; latest: string; needsReview: boolean; libraryBookId?: number; libraryHasContent?: boolean }
 export interface SearchSourceResult { id: string; name: string; count: number; error?: string }
 export function sourceHealth(source: BookSource) {
   if (source.cooldownUntil > Date.now()) return `冷却至 ${new Date(source.cooldownUntil).toLocaleString('zh-CN')}`

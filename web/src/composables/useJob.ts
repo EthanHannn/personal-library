@@ -17,7 +17,10 @@ export function useJob(id: () => string) {
       const job = await getJSON<Job>(`/api/v1/manage/jobs/${encodeURIComponent(id())}`, controller.signal)
       if (disposed || controller.signal.aborted) return
       data.value = job
-      if (job.status === 'queued' || job.status === 'running') timer = setTimeout(reload, document.hidden ? 15000 : 3000)
+      if (job.status === 'queued' || job.status === 'running') {
+        const interval = document.hidden ? 15000 : job.kind === 'search' ? 1000 : 3000
+        timer = setTimeout(reload, interval)
+      }
     } catch (cause) { if (!controller.signal.aborted) error.value = cause instanceof APIError ? cause : new APIError('任务状态读取失败，请重试。', 0) }
     finally { if (!controller.signal.aborted) pending.value = false }
   }

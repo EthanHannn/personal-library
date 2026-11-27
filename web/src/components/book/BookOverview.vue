@@ -54,7 +54,7 @@ const sourceDist = computed(() => {
     </div>
     <div class="book-actions">
       <RouterLink v-if="state.book.hasContent" class="button read-action" :to="`/read/${state.book.id}`">{{ state.progress ? '继续阅读' : '开始阅读' }}</RouterLink>
-      <RouterLink v-else class="button read-action" to="/search">在线找正文</RouterLink>
+      <RouterLink v-else class="button read-action" :to="{ path: '/search', query: { q: state.book.title, ...(state.book.author ? { author: state.book.author } : {}), bookId: String(state.book.id) } }">在线找正文</RouterLink>
       <ShelfButton :book-id="state.book.id" :in-shelf="state.inShelf" @change="$emit('change', $event)" />
     </div>
     <ReadingPosition v-if="state.progress" :progress="state.progress" :chapter-count="state.book.chapterCount" />

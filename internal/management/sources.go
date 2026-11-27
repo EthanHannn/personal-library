@@ -3,6 +3,7 @@ package management
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -37,6 +38,7 @@ type BookRule struct {
 	Category FieldRule `json:"category,omitempty"`
 	TOC      FieldRule `json:"toc,omitempty"`
 	Status   FieldRule `json:"status,omitempty"`
+	Cover    FieldRule `json:"cover,omitempty"`
 }
 type TOCRule struct {
 	Items   string    `json:"items"`
@@ -46,11 +48,12 @@ type TOCRule struct {
 	Reverse bool      `json:"reverse,omitempty"`
 }
 type ChapterRule struct {
-	Title     FieldRule `json:"title"`
-	Content   FieldRule `json:"content"`
-	Next      FieldRule `json:"next,omitempty"`
-	Remove    []string  `json:"remove,omitempty"`
-	DropLines []string  `json:"dropLines,omitempty"`
+	Title        FieldRule `json:"title"`
+	Content      FieldRule `json:"content"`
+	Next         FieldRule `json:"next,omitempty"`
+	Remove       []string  `json:"remove,omitempty"`
+	DropLines    []string  `json:"dropLines,omitempty"`
+	DropPatterns []string  `json:"dropPatterns,omitempty"`
 }
 type SourceConfig struct {
 	Name         string      `json:"name"`
@@ -154,6 +157,20 @@ func (m *Manager) SaveSource(ctx context.Context, id string, version int, enable
 	}
 	return m.Source(ctx, id)
 }
+func (m *Manager) DeleteSource(ctx context.Context, id string) error {
+	if id == "qidian" {
+		return fmt.Errorf("起点内置规则不可删除，可选择停用")
+	}
+	res, err := m.DB.Write.ExecContext(ctx, `DELETE FROM source_configs WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return sql.ErrNoRows
+	}
+	_, _ = m.DB.Write.ExecContext(ctx, `DELETE FROM source_cooldowns WHERE source=?`, id)
+	return nil
+}
 
 var hostPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$`)
 
@@ -199,7 +216,7 @@ func validateSource(c SourceConfig) error {
 		}
 		return nil
 	}
-	fields := []FieldRule{c.Book.Title, c.Book.Author, c.Book.Intro, c.Book.Category, c.Book.TOC, c.Book.Status, c.TOC.Title, c.TOC.Link, c.TOC.Next, c.Chapter.Title, c.Chapter.Content, c.Chapter.Next}
+	fields := []FieldRule{c.Book.Title, c.Book.Author, c.Book.Intro, c.Book.Category, c.Book.TOC, c.Book.Status, c.Book.Cover, c.TOC.Title, c.TOC.Link, c.TOC.Next, c.Chapter.Title, c.Chapter.Content, c.Chapter.Next}
 	required := []string{c.Book.Title.Selector, c.TOC.Items, c.TOC.Title.Selector, c.TOC.Link.Selector, c.Chapter.Title.Selector, c.Chapter.Content.Selector}
 	selectors := []string{c.TOC.Items}
 	if s := c.Search; s != nil {
@@ -240,7 +257,7 @@ func validateSource(c SourceConfig) error {
 		}
 	}
 	selectors = append(selectors, c.Chapter.Remove...)
-	if len(c.Chapter.Remove) > 20 || len(c.Chapter.DropLines) > 30 {
+	if len(c.Chapter.Remove) > 20 || len(c.Chapter.DropLines) > 30 || len(c.Chapter.DropPatterns) > 20 {
 		return fmt.Errorf("正文清理规则过多")
 	}
 	if c.Kind == "json" && len(c.Chapter.Remove) > 0 {
@@ -254,6 +271,14 @@ func validateSource(c SourceConfig) error {
 	for _, line := range c.Chapter.DropLines {
 		if line == "" || len(line) > 1000 {
 			return fmt.Errorf("清理行须为 1–1000 字节的完整文本")
+		}
+	}
+	for _, pattern := range c.Chapter.DropPatterns {
+		if pattern == "" || len(pattern) > 300 {
+			return fmt.Errorf("正文正则清理规则须为 1–300 字节")
+		}
+		if _, err := regexp.Compile(pattern); err != nil {
+			return fmt.Errorf("正文正则清理规则无效：%s", pattern)
 		}
 	}
 	return nil

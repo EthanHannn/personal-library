@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { BookSource } from '../../sources'
 import type { Job } from '../../manage'
 import { useMutation } from '../../composables/useMutation'
 import RequestStatus from '../RequestStatus.vue'
-const props = defineProps<{ sources: BookSource[] }>()
+const props = withDefaults(defineProps<{ sources: BookSource[]; initialQuery?: string; initialAuthor?: string }>(), { initialQuery: '', initialAuthor: '' })
 const emit = defineEmits<{ created: [job: Job] }>()
 const available = computed(() => props.sources.filter(s => s.enabled && s.config.search))
 const selected = ref(available.value.slice(0, 8).map(s => s.id))
-const query = shallowRef(''), author = shallowRef('')
+const query = shallowRef(props.initialQuery), author = shallowRef(props.initialAuthor)
+watch(() => [props.initialQuery, props.initialAuthor] as const, ([q, a]) => {
+  if (q && !query.value) query.value = q
+  if (a && !author.value) author.value = a
+})
 const { pending, error, run } = useMutation()
 async function search() {
   const job = await run<Job>('/api/v1/manage/jobs', 'POST', { kind: 'search', input: { query: query.value, author: author.value, sourceIds: selected.value } })

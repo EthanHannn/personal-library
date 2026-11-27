@@ -14,10 +14,15 @@ const { data, pending, error, reload } = useRequest<SourcesPage>('/api/v1/manage
 const action = useMutation()
 const editing = shallowRef<BookSource | 'new' | null>(null)
 const checking = shallowRef('')
+const confirmingDelete = shallowRef('')
 function saved() { editing.value = null; reload() }
 async function toggle(source: BookSource) {
   const result = await action.run(`/api/v1/manage/sources/${encodeURIComponent(source.id)}`, 'PUT', { config: source.config, enabled: !source.enabled, expectedVersion: source.version })
   if (result) reload()
+}
+async function remove(source: BookSource) {
+  const result = await action.run(`/api/v1/manage/sources/${encodeURIComponent(source.id)}`, 'DELETE', {})
+  if (result) { confirmingDelete.value = ''; reload() }
 }
 function healthBadge(source: BookSource): string {
   const text = sourceHealth(source)
@@ -47,6 +52,13 @@ function healthBadge(source: BookSource): string {
           <button v-if="source.config.kind !== 'qidian'" class="text-button" @click="editing = source">编辑规则</button>
           <button class="text-button" :disabled="action.pending.value" @click="toggle(source)">{{ source.enabled ? '停用' : '启用' }}</button>
           <button v-if="source.config.kind !== 'qidian'" class="text-button" @click="checking = checking === source.id ? '' : source.id">{{ checking === source.id ? '收起检查' : '检查书源' }}</button>
+          <template v-if="source.config.kind !== 'qidian'">
+            <button v-if="confirmingDelete !== source.id" class="text-button danger-link" :disabled="action.pending.value" @click="confirmingDelete = source.id">删除</button>
+            <template v-else>
+              <button class="text-button danger-link" :disabled="action.pending.value" @click="remove(source)">确认删除</button>
+              <button class="text-button" :disabled="action.pending.value" @click="confirmingDelete = ''">取消</button>
+            </template>
+          </template>
         </div>
         <p v-if="source.config.kind === 'qidian'" class="muted">内置规则；可用少量章节的采集任务检查公开章节访问情况。</p>
         <SourceCheckForm v-if="checking === source.id" :source="source" @created="emit('created', $event)" />
@@ -69,4 +81,5 @@ function healthBadge(source: BookSource): string {
 .source-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .sources-list p { font-size: 13px; margin: 4px 0; overflow-wrap: anywhere; }
 .source-url { font-family: var(--mono); font-size: 12px; }
+.danger-link { color: var(--danger); }
 </style>

@@ -99,3 +99,25 @@ it('checks a sample at the selected rule version without creating an import', as
     expect(JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ kind: 'source-check', input: { sourceId: source.id, sourceVersion: 4, url: 'https://example.com/book', query: '' } })
   } finally { wrapper.unmount() }
 })
+
+it('deletes a custom source after explicit inline confirmation', async () => {
+  let deleted = false
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (options?.method === 'DELETE') {
+      expect(path).toBe('/api/v1/manage/sources/test-source')
+      deleted = true
+      return response({ deleted: 'test-source' })
+    }
+    return response({ sources: deleted ? [] : [source], templates })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const wrapper = mount(SourceManager)
+  try {
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === '删除')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === '确认删除')!.trigger('click')
+    await flushPromises()
+    expect(deleted).toBe(true)
+    expect(wrapper.text()).not.toContain('测试来源')
+  } finally { wrapper.unmount() }
+})

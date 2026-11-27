@@ -35,3 +35,18 @@ func (a manageAPI) saveSource(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonResponse(w, source)
 }
+func (a manageAPI) deleteSource(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	var body struct{}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	id := r.PathValue("id")
+	if err := a.jobs.DeleteSource(r.Context(), id); err != nil {
+		manageError(w, err)
+		return
+	}
+	jsonResponse(w, map[string]any{"deleted": id})
+}

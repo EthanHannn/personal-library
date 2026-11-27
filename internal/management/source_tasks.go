@@ -7,20 +7,25 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 type SearchCandidate struct {
 	Metadata
-	SourceID      string `json:"sourceId"`
-	SourceName    string `json:"sourceName"`
-	SourceVersion int    `json:"sourceVersion"`
-	URL           string `json:"url"`
-	Latest        string `json:"latest"`
-	NeedsReview   bool   `json:"needsReview"`
+	SourceID          string `json:"sourceId"`
+	SourceName        string `json:"sourceName"`
+	SourceVersion     int    `json:"sourceVersion"`
+	URL               string `json:"url"`
+	Latest            string `json:"latest"`
+	NeedsReview       bool   `json:"needsReview"`
+	LibraryBookID     int64  `json:"libraryBookId,omitempty"`
+	LibraryHasContent bool   `json:"libraryHasContent,omitempty"`
 }
 type SearchSourceResult struct {
 	ID    string `json:"id"`
@@ -70,16 +75,37 @@ func (m *Manager) searchOne(ctx context.Context, s SourceSnapshot, query, author
 	if err != nil {
 		return nil, err
 	}
+	if len(items) == 0 && doc.base != raw {
+		c := SearchCandidate{
+			Metadata:      Metadata{Title: doc.text(s.Config.Book.Title, false), Author: doc.text(s.Config.Book.Author, false), Tag1: doc.text(s.Config.Book.Category, false)},
+			SourceID:      s.ID,
+			SourceName:    s.Config.Name,
+			SourceVersion: s.Version,
+			URL:           doc.base,
+			Latest:        doc.text(s.Config.Book.Status, false),
+		}
+		qID := sourceIdentity(query)
+		tID := sourceIdentity(c.Title)
+		titleMatch := tID != "" && qID != "" && (tID == qID || (utf8.RuneCountInString(qID) >= 2 && strings.Contains(tID, qID)))
+		hasAuthor := c.Author != "" || s.Config.Book.Author.Selector == ""
+		if ValidMetadata(c.Metadata) && titleMatch && hasAuthor {
+			c.NeedsReview = c.Author == "" || (author != "" && sourceIdentity(author) != sourceIdentity(c.Author))
+			return []SearchCandidate{c}, nil
+		}
+	}
 	out := []SearchCandidate{}
 	seen := map[string]bool{}
+	var itemErr error
 	for _, item := range items {
 		c := SearchCandidate{Metadata: Metadata{Title: item.text(rule.Title, false), Author: item.text(rule.Author, false), Tag1: item.text(rule.Category, false)}, SourceID: s.ID, SourceName: s.Config.Name, SourceVersion: s.Version, Latest: item.text(rule.Latest, false)}
 		c.URL, err = sourceURL(s.Config, doc.base, item.text(rule.Link, false))
 		if err != nil {
-			return nil, fmt.Errorf("搜索结果链接：%w", err)
+			itemErr = fmt.Errorf("搜索结果链接：%w", err)
+			continue
 		}
 		if !ValidMetadata(c.Metadata) {
-			return nil, fmt.Errorf("搜索结果缺少有效书名或元数据超限")
+			itemErr = fmt.Errorf("搜索结果缺少有效书名或元数据超限")
+			continue
 		}
 		if seen[c.URL] {
 			continue
@@ -91,34 +117,165 @@ func (m *Manager) searchOne(ctx context.Context, s SourceSnapshot, query, author
 			break
 		}
 	}
+	if len(out) == 0 && len(items) > 0 && itemErr != nil {
+		return nil, itemErr
+	}
 	return out, nil
 }
+func (m *Manager) matchLibraryBooks(ctx context.Context, candidates []SearchCandidate) {
+	if len(candidates) == 0 {
+		return
+	}
+	titleSet := map[string]bool{}
+	titles := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		t := strings.TrimSpace(c.Title)
+		if t != "" && !titleSet[t] {
+			titleSet[t] = true
+			titles = append(titles, t)
+		}
+	}
+	if len(titles) == 0 {
+		return
+	}
+	type libBook struct {
+		id         int64
+		title      string
+		author     string
+		hasContent bool
+	}
+	ph := strings.Repeat("?,", len(titles))
+	ph = ph[:len(ph)-1]
+	args := make([]any, len(titles))
+	for i, t := range titles {
+		args[i] = t
+	}
+	rows, err := m.DB.Read.QueryContext(ctx, `SELECT id, title, author, has_content FROM books WHERE title IN (`+ph+`)`, args...)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	byTitle := map[string][]libBook{}
+	for rows.Next() {
+		var b libBook
+		var has int
+		if err := rows.Scan(&b.id, &b.title, &b.author, &has); err != nil {
+			return
+		}
+		b.hasContent = has == 1
+		key := sourceIdentity(b.title)
+		byTitle[key] = append(byTitle[key], b)
+	}
+	for i := range candidates {
+		c := &candidates[i]
+		list := byTitle[sourceIdentity(c.Title)]
+		if len(list) == 0 {
+			continue
+		}
+		cAuthor := sourceIdentity(c.Author)
+		var matched *libBook
+		if cAuthor != "" {
+			for idx := range list {
+				if sourceIdentity(list[idx].author) == cAuthor {
+					matched = &list[idx]
+					break
+				}
+			}
+		} else if len(list) == 1 {
+			matched = &list[0]
+		}
+		if matched != nil {
+			c.LibraryBookID = matched.id
+			c.LibraryHasContent = matched.hasContent
+		}
+	}
+}
 func (m *Manager) searchSources(ctx context.Context, j Job) (SearchResult, error) {
-	out := SearchResult{Candidates: []SearchCandidate{}, Sources: []SearchSourceResult{}}
-	for _, s := range j.Input.SourceSnapshots {
-		current, err := m.Source(ctx, s.ID)
-		if err == nil && !current.Enabled {
-			err = fmt.Errorf("书源已停用")
+	snapshots := j.Input.SourceSnapshots
+	perSource := make([][]SearchCandidate, len(snapshots))
+	reports := make([]SearchSourceResult, len(snapshots))
+	done := make([]bool, len(snapshots))
+	queryID := sourceIdentity(j.Input.Query)
+	authorID := sourceIdentity(j.Input.Author)
+	scoreCandidate := func(c SearchCandidate) int {
+		score := 0
+		tID := sourceIdentity(c.Title)
+		if tID == queryID && queryID != "" {
+			score += 100
+		} else if queryID != "" && strings.Contains(tID, queryID) {
+			score += 50
 		}
-		var candidates []SearchCandidate
-		if err == nil {
-			one, cancel := context.WithTimeout(ctx, 45*time.Second)
-			candidates, err = m.searchOne(one, s, j.Input.Query, j.Input.Author)
-			cancel()
+		if authorID != "" && sourceIdentity(c.Author) == authorID {
+			score += 40
 		}
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if c.LibraryBookID > 0 && !c.LibraryHasContent {
+			score += 10
 		}
-		report := SearchSourceResult{ID: s.ID, Name: s.Config.Name, Count: len(candidates)}
-		if err != nil {
-			report.Error = err.Error()
-		} else {
-			out.Candidates = append(out.Candidates, candidates...)
+		if !c.NeedsReview {
+			score += 5
 		}
-		out.Sources = append(out.Sources, report)
-		if err := m.sourceProgress(ctx, j, out); err != nil {
-			return out, err
+		return score
+	}
+	buildResult := func() SearchResult {
+		out := SearchResult{Candidates: []SearchCandidate{}, Sources: []SearchSourceResult{}}
+		for i := range snapshots {
+			if !done[i] {
+				continue
+			}
+			out.Sources = append(out.Sources, reports[i])
+			out.Candidates = append(out.Candidates, perSource[i]...)
 		}
+		m.matchLibraryBooks(ctx, out.Candidates)
+		sort.SliceStable(out.Candidates, func(i, k int) bool {
+			return scoreCandidate(out.Candidates[i]) > scoreCandidate(out.Candidates[k])
+		})
+		return out
+	}
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var progressErr error
+	for idx, s := range snapshots {
+		wg.Add(1)
+		go func(i int, snap SourceSnapshot) {
+			defer wg.Done()
+			current, err := m.Source(ctx, snap.ID)
+			if err == nil && !current.Enabled {
+				err = fmt.Errorf("书源已停用")
+			}
+			var candidates []SearchCandidate
+			if err == nil {
+				one, cancel := context.WithTimeout(ctx, 45*time.Second)
+				candidates, err = m.searchOne(one, snap, j.Input.Query, j.Input.Author)
+				cancel()
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			report := SearchSourceResult{ID: snap.ID, Name: snap.Config.Name, Count: len(candidates)}
+			if err != nil {
+				report.Error = err.Error()
+			}
+			mu.Lock()
+			done[i] = true
+			reports[i] = report
+			if err == nil {
+				perSource[i] = candidates
+			}
+			snapshotOut := buildResult()
+			if err := m.sourceProgress(ctx, j, snapshotOut); err != nil && progressErr == nil {
+				progressErr = err
+			}
+			mu.Unlock()
+		}(idx, s)
+	}
+	wg.Wait()
+	out := buildResult()
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	if progressErr != nil {
+		return out, progressErr
 	}
 	return out, nil
 }
@@ -249,10 +406,15 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 	stateName := j.ID + ".source.json"
 	if raw, e := m.Collected.ReadFile(stateName); e == nil {
 		var saved sourceCapture
-		if json.Unmarshal(raw, &saved) != nil || saved.RulesHash != state.RulesHash || saved.CatalogHash != state.CatalogHash || saved.Metadata != state.Metadata || len(saved.Chapters) != len(state.Chapters) {
+		if json.Unmarshal(raw, &saved) != nil || saved.RulesHash != state.RulesHash || saved.Metadata != state.Metadata || len(saved.Chapters) > len(state.Chapters) {
 			return p, fmt.Errorf("来源目录、作品信息或检查点已变化，请新建采集任务；已有正文未修改")
 		}
-		state = saved
+		for i := range saved.Chapters {
+			if saved.Chapters[i].URL != state.Chapters[i].URL || saved.Chapters[i].Title != state.Chapters[i].Title {
+				return p, fmt.Errorf("来源目录、作品信息或检查点已变化，请新建采集任务；已有正文未修改")
+			}
+		}
+		copy(state.Chapters, saved.Chapters)
 	} else if !os.IsNotExist(e) {
 		return p, e
 	}
@@ -352,6 +514,25 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 	p, err = m.preview(ctx, j, Input{Metadata: state.Metadata, Path: "_collected/" + name, Encoding: "utf-8", BookID: j.Input.BookID}, chapters)
 	if err != nil {
 		return p, err
+	}
+	if book.CoverURL != "" {
+		needCover := j.Input.BookID == 0
+		if !needCover {
+			var hasCover int
+			_ = m.DB.Read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cover_assets WHERE book_id=?) OR EXISTS(SELECT 1 FROM covers WHERE book_id=? AND legacy_path LIKE '/covers/%')`, j.Input.BookID, j.Input.BookID).Scan(&hasCover)
+			needCover = hasCover == 0
+		}
+		if needCover {
+			if imgBody, e := m.Remote.SourceAsset(ctx, s, book.CoverURL, MaxUploadCover); e == nil {
+				if thumb, e := thumbnail(imgBody); e == nil {
+					sha := hashBytes(thumb)
+					coverPath := "collect-" + sha + ".jpg"
+					if writeOnce(m.Covers, coverPath, thumb) == nil {
+						p.Cover = &ImportCover{Path: coverPath, SHA256: sha}
+					}
+				}
+			}
+		}
 	}
 	state.Source.Downloaded = len(chapters)
 	state.Source.Complete = len(chapters) == state.Source.Total

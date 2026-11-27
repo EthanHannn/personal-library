@@ -9,8 +9,14 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"image"
+	"image/color"
+	"image/png"
+	"bytes"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
@@ -49,8 +55,11 @@ func pagedSource(t *testing.T, m *Manager) BookSource {
 	return s
 }
 func servePages(m *Manager, pages map[string]string, calls map[string]int) {
+	var mu sync.Mutex
 	m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
 		calls[r.URL.Path]++
+		mu.Unlock()
 		body, ok := pages[r.URL.Path]
 		if !ok {
 			return response(500, nil), nil
@@ -393,5 +402,137 @@ func TestSourceSearchFormEncoding(t *testing.T) {
 	}
 	if _, err := url.Parse(s.Config.BaseURL); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSearchRedirectResilientItemsAndNonBlockingWorker(t *testing.T) {
+	m, _ := fixture(t)
+	ctx := context.Background()
+	s := pagedSource(t, m)
+	c := s.Config
+	c.Book.Cover = attr(`meta[property="og:image"]`, "content")
+	c.Chapter.DropPatterns = []string{`【测试广告\d+】`}
+	s, err := m.SaveSource(ctx, s.ID, s.Version, true, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Test invalid regex rejection
+	bad := c
+	bad.Chapter.DropPatterns = []string{"["}
+	if _, err := m.SaveSource(ctx, s.ID, s.Version, true, bad); err == nil {
+		t.Fatal("invalid regex accepted")
+	}
+
+	// Test 302 redirect to book page on search + resilient item skipping
+	s2 := ruleFixture(t, m, "html")
+	c2 := s2.Config
+	c2.BaseURL = "https://other.example.com/"
+	c2.AllowedHosts = []string{"other.example.com"}
+	c2.Search.URL = "https://other.example.com/search?q={query}"
+	s2, err = m.SaveSource(ctx, s2.ID, s2.Version, true, c2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var imgBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 120, 180))
+	img.Set(1, 1, color.Black)
+	_ = png.Encode(&imgBuf, img)
+
+	// Block heavy worker via qidian collect while search runs concurrently via Start()
+	heavyStarted := make(chan struct{})
+	heavyRelease := make(chan struct{})
+	m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "www.qidian.com", "m.qidian.com":
+			select {
+			case <-heavyStarted:
+			default:
+				close(heavyStarted)
+			}
+			<-heavyRelease
+			return response(500, nil), nil
+		case "other.example.com":
+			if strings.HasPrefix(r.URL.Path, "/search") {
+				res := response(302, nil)
+				res.Header.Set("Location", "https://other.example.com/book/99")
+				return res, nil
+			}
+			return response(200, []byte(`<h1>精确命中</h1><span class="author">作者甲</span><div id="list"><a href="/c1">第一章</a></div>`)), nil
+		case "example.com":
+			if strings.HasPrefix(r.URL.Path, "/search") {
+				return response(200, []byte(`<div class="book"><a class="title" href="http://127.0.0.1/bad">坏项</a><span class="author">A</span></div><div class="book"><a class="title" href="/book">精确命中</a><span class="author">作者甲</span></div>`)), nil
+			}
+			if r.URL.Path == "/book" {
+				return response(200, []byte(`<meta property="og:image" content="/cover.png"><h1>精确命中</h1><span class="author">作者甲</span><div id="list"><a href="/c1">第一章</a></div>`)), nil
+			}
+			if r.URL.Path == "/cover.png" {
+				return response(200, imgBuf.Bytes()), nil
+			}
+			if r.URL.Path == "/c1" {
+				return response(200, []byte(`<h1>第一章</h1><div id="content">正文内容【测试广告123】结束。</div>`)), nil
+			}
+		}
+		return response(404, nil), nil
+	})
+
+	stop, err := m.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+
+	heavy := enqueue(t, m, "collect", Input{URL: "https://www.qidian.com/book/123/", MaxChapters: 1})
+	<-heavyStarted
+
+	searchJob := enqueue(t, m, "search", Input{Query: "精确命中", SourceIDs: []string{s.ID, s2.ID}})
+	deadline := time.Now().Add(5 * time.Second)
+	var completed SearchResult
+	for time.Now().Before(deadline) {
+		got, _ := m.Job(ctx, searchJob.ID)
+		if got.Status == "completed" {
+			_ = json.Unmarshal(got.Result, &completed)
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	close(heavyRelease)
+	_ = heavy
+	if len(completed.Candidates) != 2 {
+		t.Fatalf("expected 2 candidates (resilient + 302 redirect) while heavy job blocked, got %+v", completed)
+	}
+	stop()
+
+	// Verify cover extraction + DropPatterns + tail-appended TOC checkpoint resume
+	collectJob := enqueue(t, m, "collect", Input{SourceID: s.ID, URL: "https://example.com/book", MaxChapters: 5})
+	m.RunOne(ctx)
+	review := state(t, m, collectJob.ID, "review")
+	var p Preview
+	if err := json.Unmarshal(review.Result, &p); err != nil || p.Cover == nil {
+		t.Fatalf("expected extracted cover in preview: %+v err=%v", p, err)
+	}
+	raw, _ := m.Collected.ReadFile(collectJob.ID + ".txt")
+	if strings.Contains(string(raw), "测试广告") || !strings.Contains(string(raw), "正文内容结束。") {
+		t.Fatalf("dropPatterns did not clean content: %q", string(raw))
+	}
+	m.Action(ctx, collectJob.ID, "confirm")
+	m.RunOne(ctx)
+	completedCollect := state(t, m, collectJob.ID, "completed")
+	json.Unmarshal(completedCollect.Result, &p)
+	if f, _, err := m.Cover(ctx, p.BookID); err != nil {
+		t.Fatalf("confirmed book missing cover: %v", err)
+	} else {
+		f.Close()
+	}
+
+	// Verify DeleteSource
+	if err := m.DeleteSource(ctx, "qidian"); err == nil {
+		t.Fatal("deleted qidian builtin source")
+	}
+	if err := m.DeleteSource(ctx, s2.ID); err != nil {
+		t.Fatalf("delete custom source failed: %v", err)
+	}
+	if _, err := m.Source(ctx, s2.ID); err == nil {
+		t.Fatal("deleted source still exists")
 	}
 }

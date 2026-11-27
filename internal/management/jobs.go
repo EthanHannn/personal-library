@@ -58,14 +58,15 @@ type Job struct {
 	UpdatedAt int64           `json:"updatedAt"`
 }
 type Manager struct {
-	DB        *storage.Database
-	Reader    *reader.Reader
-	Novels    string
-	Covers    *os.Root
-	Collected *os.Root
-	Remote    *Remote
-	mutex     sync.Mutex
-	uploads   chan struct{}
+	DB          *storage.Database
+	Reader      *reader.Reader
+	Novels      string
+	Covers      *os.Root
+	Collected   *os.Root
+	Remote      *Remote
+	mutex       sync.Mutex
+	searchMutex sync.Mutex
+	uploads     chan struct{}
 }
 
 func Open(db *storage.Database, r *reader.Reader, novels, covers, collected string) (*Manager, error) {
@@ -87,9 +88,10 @@ func (m *Manager) Start(parent context.Context) (func(), error) {
 		cancel()
 		return nil, err
 	}
-	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		defer close(done)
+		defer wg.Done()
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
 		for {
@@ -97,11 +99,24 @@ func (m *Manager) Start(parent context.Context) (func(), error) {
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				m.RunOne(ctx)
+				m.runOneMatching(ctx, &m.mutex, "kind<>'search'")
 			}
 		}
 	}()
-	return func() { cancel(); <-done }, nil
+	go func() {
+		defer wg.Done()
+		timer := time.NewTicker(250 * time.Millisecond)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				m.RunSearchOne(ctx)
+			}
+		}
+	}()
+	return func() { cancel(); wg.Wait() }, nil
 }
 func ValidMetadata(b Metadata) bool {
 	return strings.TrimSpace(b.Title) != "" && len([]rune(b.Title)) <= 200 && len([]rune(b.Author)) <= 200 && len([]rune(b.Tag1)) <= 100 && len([]rune(b.Tag2)) <= 100 && len(b.Intro) <= 12000 && !strings.ContainsAny(b.Title+b.Author+b.Tag1+b.Tag2, "\x00\r\n") && !strings.ContainsRune(b.Intro, 0)
@@ -120,8 +135,8 @@ func (m *Manager) Enqueue(ctx context.Context, kind string, in Input) (Job, erro
 		if err := m.bindSources(ctx, kind, &in); err != nil {
 			return Job{}, err
 		}
-		if in.MaxChapters < 1 || in.MaxChapters > 2000 {
-			return Job{}, fmt.Errorf("每次采集 1–2000 章")
+		if in.MaxChapters < 1 || in.MaxChapters > 5000 {
+			return Job{}, fmt.Errorf("每次采集 1–5000 章")
 		}
 	case "search", "source-check":
 		if err := m.bindSources(ctx, kind, &in); err != nil {
@@ -256,9 +271,21 @@ func (m *Manager) Action(ctx context.Context, id, action string) error {
 	return nil
 }
 func (m *Manager) RunOne(ctx context.Context) {
-	m.mutex.Lock()
-	defer m.mutex.Unlock()
-	j, err := scanJob(m.DB.Read.QueryRowContext(ctx, `SELECT `+jobColumns+` FROM library_jobs WHERE status='queued' AND next_at<=? ORDER BY created_at,id LIMIT 1`, time.Now().UnixMilli()))
+	m.runOneMatching(ctx, &m.mutex, "")
+}
+
+func (m *Manager) RunSearchOne(ctx context.Context) {
+	m.runOneMatching(ctx, &m.searchMutex, "kind='search'")
+}
+
+func (m *Manager) runOneMatching(ctx context.Context, lock *sync.Mutex, filter string) {
+	lock.Lock()
+	defer lock.Unlock()
+	where := `status='queued' AND next_at<=?`
+	if filter != "" {
+		where += ` AND ` + filter
+	}
+	j, err := scanJob(m.DB.Read.QueryRowContext(ctx, `SELECT `+jobColumns+` FROM library_jobs WHERE `+where+` ORDER BY created_at,id LIMIT 1`, time.Now().UnixMilli()))
 	if err != nil {
 		return
 	}

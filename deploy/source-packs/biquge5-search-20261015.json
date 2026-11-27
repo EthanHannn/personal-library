@@ -22,7 +22,8 @@
           "author": {"selector": "meta[property=\"og:novel:author\"]", "attr": "content"},
           "intro": {"selector": "meta[property=\"og:description\"]", "attr": "content"},
           "category": {"selector": "meta[property=\"og:novel:category\"]", "attr": "content"},
-          "status": {"selector": "meta[property=\"og:novel:status\"]", "attr": "content"}
+          "status": {"selector": "meta[property=\"og:novel:status\"]", "attr": "content"},
+          "cover": {"selector": "meta[property=\"og:image\"]", "attr": "content"}
         },
         "toc": {
           "items": ".book_list2 ul.row > li > a[href]",

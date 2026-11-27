@@ -6,7 +6,7 @@ import { useMutation } from '../../composables/useMutation'
 import { jobNames, jobStates } from '../../manage'
 import RequestStatus from '../RequestStatus.vue'
 import SearchResults from './SearchResults.vue'
-const props = defineProps<{ id: string }>()
+const props = defineProps<{ id: string; bookId?: number }>()
 const emit = defineEmits<{ change: []; update: [job: Job]; created: [job: Job] }>()
 const { data, error, pending, reload } = useJob(() => props.id)
 const action = useMutation()
@@ -24,7 +24,7 @@ async function act(name: string) { if (await action.run(`/api/v1/manage/jobs/${e
     <p v-if="data.message && data.message !== 'confirm'" role="status">{{ data.message }}</p>
     <p v-if="data.nextAt > Date.now()" class="muted">可继续时间：{{ new Date(data.nextAt).toLocaleString('zh-CN') }}</p>
     <p v-if="data.result.planned" class="muted">已采集 {{ data.result.downloaded }} / {{ data.result.planned }} 章。</p>
-    <SearchResults v-if="data.kind === 'search'" :candidates="data.result.searchCandidates ?? []" :sources="data.result.searchSources ?? []" @created="emit('created', $event)" />
+    <SearchResults v-if="data.kind === 'search'" :candidates="data.result.searchCandidates ?? []" :sources="data.result.searchSources ?? []" :book-id="bookId" @created="emit('created', $event)" />
     <template v-if="data.result.sourceCheck">
       <h3>{{ data.result.sourceCheck.passed ? '样本检查通过' : '样本检查未通过' }}</h3>
       <p>规则 v{{ data.result.sourceCheck.version }} · {{ data.result.sourceCheck.stage }}<span v-if="data.result.sourceCheck.error"> · {{ data.result.sourceCheck.error }}</span></p>

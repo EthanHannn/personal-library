@@ -206,9 +206,10 @@ func (m *Manager) sourcePage(ctx context.Context, s SourceSnapshot, raw string, 
 
 type sourceBook struct {
 	Metadata
-	URL    string
-	TOC    string
-	Status string
+	URL      string
+	TOC      string
+	Status   string
+	CoverURL string
 }
 type sourceChapter struct {
 	URL         string   `json:"url"`
@@ -218,6 +219,27 @@ type sourceChapter struct {
 	FileHash    string   `json:"fileHash,omitempty"`
 	CollectedAt int64    `json:"collectedAt,omitempty"`
 	Warnings    []string `json:"warnings,omitempty"`
+}
+
+func resolvePublicURL(base, raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" || len(raw) > 2000 {
+		return "", fmt.Errorf("图片链接为空或过长")
+	}
+	b, e := url.Parse(base)
+	if e != nil {
+		return "", e
+	}
+	u, e := url.Parse(strings.TrimSpace(raw))
+	if e != nil {
+		return "", e
+	}
+	u = b.ResolveReference(u)
+	if !publicURL(u) {
+		return "", fmt.Errorf("图片链接不是公共地址")
+	}
+	u.Fragment = ""
+	u.Host = strings.ToLower(u.Host)
+	return u.String(), nil
 }
 
 func (m *Manager) fetchSourceBook(ctx context.Context, s SourceSnapshot, raw string) (sourceBook, error) {
@@ -233,6 +255,13 @@ func (m *Manager) fetchSourceBook(ctx context.Context, s SourceSnapshot, raw str
 	b.Status = doc.text(r.Status, false)
 	if !ValidMetadata(b.Metadata) {
 		return b, fmt.Errorf("作品页没有有效书名或书目信息超限，请检查详情规则")
+	}
+	if r.Cover.Selector != "" {
+		if rawCover := doc.text(r.Cover, false); rawCover != "" {
+			if resolved, e := resolvePublicURL(doc.base, rawCover); e == nil {
+				b.CoverURL = resolved
+			}
+		}
 	}
 	if r.TOC.Selector != "" {
 		b.TOC, err = sourceURL(s.Config, doc.base, doc.text(r.TOC, false))
@@ -317,6 +346,14 @@ func chapterIdentity(s string) string {
 }
 func hashBytes(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
 func (m *Manager) fetchSourceChapter(ctx context.Context, s SourceSnapshot, c sourceChapter, catalog map[string]bool) (string, string, error) {
+	var dropRegexes []*regexp.Regexp
+	for _, pattern := range s.Config.Chapter.DropPatterns {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return "", "", fmt.Errorf("正文正则清理规则无效：%w", err)
+		}
+		dropRegexes = append(dropRegexes, re)
+	}
 	raw := c.URL
 	visited := map[string]bool{}
 	parts := []string{}
@@ -342,6 +379,9 @@ func (m *Manager) fetchSourceChapter(ctx context.Context, s SourceSnapshot, c so
 		lines := []string{}
 		for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
 			line = strings.TrimSpace(line)
+			for _, re := range dropRegexes {
+				line = strings.TrimSpace(re.ReplaceAllString(line, ""))
+			}
 			drop := line == "" || chapterPageCounter.MatchString(line)
 			for _, noise := range s.Config.Chapter.DropLines {
 				if line == noise {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"time"
@@ -39,7 +40,8 @@ type Remote struct {
 }
 
 func NewRemote(db *storage.Database) *Remote {
-	return &Remote{DB: db, Interval: 5 * time.Second, Client: &http.Client{Transport: publicTransport(), Timeout: 20 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	jar, _ := cookiejar.New(nil)
+	return &Remote{DB: db, Interval: 5 * time.Second, Client: &http.Client{Jar: jar, Transport: publicTransport(), Timeout: 20 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(via) > 3 || !allowedURL(r.URL) {
 			return fmt.Errorf("来源重定向不可用")
 		}
@@ -73,6 +75,13 @@ func (r *Remote) SourcePage(ctx context.Context, s SourceSnapshot, raw string, f
 	}
 	return body, final, err
 }
+func (r *Remote) SourceAsset(ctx context.Context, s SourceSnapshot, raw string, limit int64) ([]byte, error) {
+	interval := time.Duration(s.Config.IntervalMS) * time.Millisecond
+	if r.Interval == 0 {
+		interval = 0
+	}
+	return r.fetch(ctx, s.ID+":cover", raw, nil, limit, interval, publicURL, nil)
+}
 func (r *Remote) fetch(ctx context.Context, source, raw string, form url.Values, limit int64, interval time.Duration, allowed func(*url.URL) bool, final *string) ([]byte, error) {
 	u, err := url.Parse(raw)
 	if err != nil || !allowed(u) {
@@ -91,16 +100,20 @@ func (r *Remote) fetch(ctx context.Context, source, raw string, form url.Values,
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "personal-library/0.1 (private-library; sequential requests)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
 	req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 	if len(form) > 0 {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
+	redirected := ""
 	client := *r.Client
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) > 3 || !allowed(req.URL) {
 			return fmt.Errorf("来源重定向不在允许范围内")
 		}
+		redirected = req.URL.String()
 		return r.reserve(ctx, source, interval)
 	}
 	res, err := client.Do(req)
@@ -108,8 +121,12 @@ func (r *Remote) fetch(ctx context.Context, source, raw string, form url.Values,
 		return nil, fmt.Errorf("来源连接失败，请稍后重试")
 	}
 	defer res.Body.Close()
-	if final != nil && res.Request != nil {
-		*final = res.Request.URL.String()
+	if final != nil {
+		if redirected != "" {
+			*final = redirected
+		} else if res.Request != nil && res.Request.URL != nil {
+			*final = res.Request.URL.String()
+		}
 	}
 	if res.StatusCode == 202 || res.StatusCode == 403 || res.StatusCode == 429 {
 		until := time.Now().Add(6 * time.Hour).UnixMilli()

@@ -58,8 +58,8 @@ async function save() {
     <label>解析规则 JSON<textarea v-model="rules" rows="18" spellcheck="false" required class="rule-input" /></label>
     <details class="rule-help"><summary>规则填写说明与完整配置导入</summary>
       <p>search 搜书，book 详情，toc 目录，chapter 正文。不支持站内搜索时删除 search。搜索地址或表单用 <code>{query}</code> 代替关键词，每个书源返回前 20 个候选。</p>
-      <p>HTML 字段用 <code>selector</code> 指定 CSS 选择器，链接加 <code>attr: "href"</code>，meta 数据加 <code>attr: "content"</code>；当前目录项用 <code>selector: "."</code>。可用 trimPrefix 去掉“作者：”等前缀。</p>
-      <p>JSON 字段使用 <code>/data/title</code> 形式的指针，items 指向数组；正文应为纯文本。目录和正文的 next 提取下一页链接，toc.reverse 可倒转目录顺序。chapter.remove 移除明确的 CSS 区域，dropLines 仅删除整行相同的文本。</p>
+      <p>HTML 字段用 <code>selector</code> 指定 CSS 选择器，链接加 <code>attr: "href"</code>，meta 数据加 <code>attr: "content"</code>；当前目录项用 <code>selector: "."</code>。可用 trimPrefix 去掉“作者：”等前缀。<code>book.cover</code> 可自动采集封面图。</p>
+      <p>JSON 字段使用 <code>/data/title</code> 形式的指针，items 指向数组；正文应为纯文本。目录和正文的 next 提取下一页链接，toc.reverse 可倒转目录顺序。chapter.remove 移除明确的 CSS 区域，dropLines 删除整行相同文本，<code>dropPatterns</code> 用正则清除行内广告语。</p>
       <p>当前格式不执行 JS、XPath、浏览器渲染或完整 Legado 规则。保存后用作品链接检查详情、目录和首章，再开始采集。</p>
       <label>完整书源 JSON<textarea v-model="pasted" rows="5" spellcheck="false" placeholder="粘贴书屋 SourceConfig 格式的完整 JSON" /></label>
       <button type="button" class="button secondary" @click="importConfig">读取配置到表单</button>

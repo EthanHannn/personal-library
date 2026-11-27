@@ -64,4 +64,13 @@ func TestSourceAPIAuthVersionAndUnsupportedRules(t *testing.T) {
 	if _, err := manager.SaveSource(context.Background(), "qidian", 1, false, builtin.Config); err == nil {
 		t.Fatal("built-in replaced")
 	}
+	if got = request("DELETE", "/api/v1/manage/sources/qidian", []byte(`{}`)); got.Code != 400 {
+		t.Fatal("deleted builtin", got.Code)
+	}
+	if got = request("DELETE", "/api/v1/manage/sources/"+source.ID, []byte(`{}`)); got.Code != 200 {
+		t.Fatal("delete source failed", got.Code, got.Body.String())
+	}
+	if got = request("DELETE", "/api/v1/manage/sources/"+source.ID, []byte(`{}`)); got.Code != 404 {
+		t.Fatal("deleted source still found", got.Code)
+	}
 }

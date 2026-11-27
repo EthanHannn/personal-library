@@ -45,7 +45,7 @@ func (a manageAPI) importCover(w http.ResponseWriter, r *http.Request) {
 	}
 	j, err := a.jobs.Job(r.Context(), r.PathValue("id"))
 	var p management.Preview
-	if err != nil || j.Kind != "import" || (j.Status != "review" && j.Status != "completed") || json.Unmarshal(j.Result, &p) != nil || p.Cover == nil {
+	if err != nil || (j.Kind != "import" && j.Kind != "collect") || (j.Status != "review" && j.Status != "completed") || json.Unmarshal(j.Result, &p) != nil || p.Cover == nil {
 		gateway.Error(w, 404, "not_found", "暂无待导入封面")
 		return
 	}

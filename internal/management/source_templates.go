@@ -13,7 +13,7 @@ func attr(s, a string) FieldRule { return FieldRule{Selector: s, Attr: a} }
 func SourceTemplates() []SourceTemplate {
 	html := SourceConfig{Name: "自定义 HTML 书源", Group: "男频", Kind: "html", BaseURL: "https://example.com/", AllowedHosts: []string{"example.com"}, Charset: "utf-8", IntervalMS: 5000,
 		Search:  &SearchRule{URL: "https://example.com/search?q={query}", Items: ".book", Title: css("a.title"), Author: css(".author"), Link: attr("a.title", "href")},
-		Book:    BookRule{Title: css("h1"), Author: css(".author"), Intro: css(".intro")},
+		Book:    BookRule{Title: css("h1"), Author: css(".author"), Intro: css(".intro"), Cover: attr(`meta[property="og:image"]`, "content")},
 		TOC:     TOCRule{Items: "#list a", Title: css("."), Link: attr(".", "href")},
 		Chapter: ChapterRule{Title: css("h1"), Content: css("#content"), Remove: []string{".ad", ".navigation"}},
 	}
@@ -25,7 +25,7 @@ func SourceTemplates() []SourceTemplate {
 	}
 	shu := SourceConfig{Name: "书海阁", Group: "男频", Kind: "html", BaseURL: "https://www.shuhaige.net/", AllowedHosts: []string{"www.shuhaige.net"}, Charset: "utf-8", IntervalMS: 5000,
 		Search:  &SearchRule{URL: "https://www.shuhaige.net/search.html", Form: map[string]string{"searchkey": "{query}", "searchtype": "all"}, Items: "#sitembox > dl", Title: css("dd h3 a"), Author: FieldRule{Selector: "dd:nth-child(3) span:nth-child(1)", TrimPrefix: "作者："}, Link: attr("dd h3 a", "href"), Category: css("dd:nth-child(3) span:nth-child(3)"), Latest: css("dd:nth-child(5) a")},
-		Book:    BookRule{Title: attr(`meta[property="og:novel:book_name"]`, "content"), Author: attr(`meta[property="og:novel:author"]`, "content"), Category: attr(`meta[property="og:novel:category"]`, "content"), Status: attr(`meta[property="og:novel:status"]`, "content"), Intro: css("#intro p:first-child")},
+		Book:    BookRule{Title: attr(`meta[property="og:novel:book_name"]`, "content"), Author: attr(`meta[property="og:novel:author"]`, "content"), Category: attr(`meta[property="og:novel:category"]`, "content"), Status: attr(`meta[property="og:novel:status"]`, "content"), Intro: css("#intro p:first-child"), Cover: attr(`meta[property="og:image"]`, "content")},
 		TOC:     TOCRule{Items: "dl > dt:nth-of-type(2) ~ dd > a", Title: css("."), Link: attr(".", "href")},
 		Chapter: ChapterRule{Title: css(".bookname h1"), Content: css("#content"), Next: attr("#pager_next", "href"), Remove: []string{".bottem2", "hr", "table"}, DropLines: []string{"本小章还未完，请点击下一页继续阅读后面精彩内容！", "小主，这个章节后面还有哦，请点击下一页继续阅读，后面更精彩！", "这章没有结束，请点击下一页继续阅读！"}},
 	}
@@ -34,7 +34,7 @@ func SourceTemplates() []SourceTemplate {
 	shu.Search = nil
 	xiang := SourceConfig{Name: "香书小说", Group: "男频", Kind: "html", BaseURL: "http://www.ibiqugu.net/", AllowedHosts: []string{"www.ibiqugu.net", "www.xbiqugu.la"}, Charset: "utf-8", IntervalMS: 5000,
 		Search:  &SearchRule{URL: "http://www.ibiqugu.net/modules/article/waps.php", Form: map[string]string{"searchkey": "{query}"}, Items: "#checkform tr:has(td)", Title: css("td:nth-child(1) a"), Author: css("td:nth-child(3)"), Link: attr("td:nth-child(1) a", "href"), Latest: css("td:nth-child(2) a")},
-		Book:    BookRule{Title: attr(`meta[property="og:novel:book_name"]`, "content"), Author: attr(`meta[property="og:novel:author"]`, "content"), Category: attr(`meta[property="og:novel:category"]`, "content"), Intro: css("#intro")},
+		Book:    BookRule{Title: attr(`meta[property="og:novel:book_name"]`, "content"), Author: attr(`meta[property="og:novel:author"]`, "content"), Category: attr(`meta[property="og:novel:category"]`, "content"), Intro: css("#intro"), Cover: attr(`meta[property="og:image"]`, "content")},
 		TOC:     TOCRule{Items: "#list dl dd a", Title: css("."), Link: attr(".", "href")},
 		Chapter: ChapterRule{Title: css(".bookname h1"), Content: css("#content"), Remove: []string{".bottem2", ".ad"}},
 	}
