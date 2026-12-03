@@ -84,6 +84,9 @@ func (a *App) Handler(config gateway.Config, mux *http.ServeMux, mode string) ht
 		limit := 5 * time.Second
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads" {
 			limit = 30 * time.Minute
+		} else if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/books/") &&
+			strings.HasSuffix(r.URL.Path, "/cover") && strings.Count(r.URL.Path, "/") == 5 {
+			limit = 2 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
@@ -248,15 +251,15 @@ func (a *App) chapters(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	chapters, err := a.store.Chapters(r.Context(), id, after, int(limit))
+	chapters, err := a.store.Chapters(r.Context(), id, after, int(limit)+1)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	var next *int64
-	if len(chapters) == int(limit) {
-		last := chapters[len(chapters)-1].Index
-		next = &last
+	if len(chapters) > int(limit) {
+		chapters = chapters[:limit]
+		next = &chapters[len(chapters)-1].Index
 	}
 	writeJSON(w, map[string]any{"book": b, "chapters": chapters, "nextAfter": next})
 }

@@ -52,13 +52,17 @@ it('appends bounded windows and preserves selected text before replacing a full 
   const make = () => ({ ...content(1, '汉'.repeat(87000)), blockStart: offset++, nextCursor: `next-${offset}` })
   const fetch = vi.fn().mockResolvedValueOnce(response({ ...reading(1), content: make() })).mockImplementation(async () => response(make())); vi.stubGlobal('fetch', fetch)
   const loader = setup(); await loader.load(1)
-  for (let i = 0; i < 10; i++) await loader.append()
+  expect(await loader.append()).toEqual({ loaded: true, replaced: false })
+  for (let i = 1; i < 10; i++) await loader.append()
   expect(loader.blocks.value.reduce((n, b) => n + b.text.length * 2, 0)).toBeLessThanOrEqual(2 * 1024 * 1024)
   while (loader.blocks.value.reduce((n, b) => n + b.text.length * 2, 0) < 1536 * 1024) await loader.append()
   const old = loader.blocks.value
-  vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '正在选择的正文' } as Selection)
-  await loader.append()
+  const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '正在选择的正文' } as Selection)
+  expect(await loader.append()).toEqual({ loaded: false, replaced: false })
   expect(loader.blocks.value).toBe(old); expect(loader.error.value).toContain('结束文本选择')
+  selection.mockReturnValue(null)
+  expect(await loader.append()).toEqual({ loaded: true, replaced: true })
+  expect(loader.blocks.value).toHaveLength(1)
 })
 
 it('restores a signed block directly and discards skipped blocks for legacy percentages', async () => {

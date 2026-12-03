@@ -83,27 +83,30 @@ export function useChapterLoader(bookId: number) {
     } finally { if (ownGeneration === generation) loading.value = false }
   }
 
-  async function append(): Promise<boolean> {
-    if (disposed) return false
+  async function append(): Promise<{ loaded: boolean; replaced: boolean }> {
+    if (disposed) return { loaded: false, replaced: false }
     const last = blocks.value.at(-1)
-    if (!last?.nextCursor || loading.value) return false
+    if (!last?.nextCursor || loading.value) return { loaded: false, replaced: false }
     // Replacing an oversized window requires a deliberate button action. Never
     // discard text while the reader has a live selection.
     const replace = blocks.value.reduce((n, b) => n + b.text.length * 2, 0) >= WINDOW_BYTES
-    if (replace && window.getSelection()?.toString()) { error.value = '请先结束文本选择，再继续本章'; return false }
+    if (replace && window.getSelection()?.toString()) {
+      error.value = '请先结束文本选择，再继续本章'
+      return { loaded: false, replaced: false }
+    }
     const ownGeneration = generation
     controller?.abort(); pausePrefetch()
     const ownController = new AbortController(); controller = ownController
     loading.value = true; error.value = ''
     try {
       const block = await getJSON<ContentBlock>(`/api/v1/books/${bookId}/chapters/${last.chapter.idx}/content?cursor=${encodeURIComponent(last.nextCursor)}`, ownController.signal)
-      if (ownGeneration !== generation || disposed) return false
+      if (ownGeneration !== generation || disposed) return { loaded: false, replaced: false }
       blocks.value = replace ? [block] : [...blocks.value, block]
       if (state.value) remember(state.value)
-      return replace
+      return { loaded: true, replaced: replace }
     } catch (cause) {
       if (!ownController.signal.aborted) error.value = cause instanceof APIError ? cause.message : '网络暂时不可用，请检查连接后重试'
-      return false
+      return { loaded: false, replaced: false }
     } finally { if (ownGeneration === generation) loading.value = false }
   }
 

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -11,6 +12,14 @@ import tarfile
 
 def command(*args):
     return subprocess.check_output(args, text=True).strip()
+
+
+def schema_version(root):
+    source = (root / "internal/storage/database.go").read_text(encoding="utf-8")
+    match = re.search(r"^const Version = ([1-9][0-9]*)$", source, re.MULTILINE)
+    if not match:
+        raise ValueError("Cannot determine the database schema version")
+    return int(match[1])
 
 
 def package(root, output, evidence_path, image):
@@ -22,6 +31,7 @@ def package(root, output, evidence_path, image):
     evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     if not evidence["complete"] or evidence["issues"]:
         raise ValueError("The real-data encoding rehearsal must have passed")
+    expected_schema_version = schema_version(root)
     output.mkdir(parents=True, exist_ok=False)
     stage = output / "package"
     stage.mkdir()
@@ -41,6 +51,7 @@ def package(root, output, evidence_path, image):
             raise ValueError("Expected exactly one tagged release image")
         config_id = "sha256:" + hashlib.sha256(saved.extractfile(images[0]["Config"]).read()).hexdigest()
     manifest = {"format": "personal-library/release@1", "revision": revision,
+                "schemaVersion": expected_schema_version,
                 "imageId": command("docker", "image", "inspect", "--format", "{{.Id}}", image),
                 "configId": config_id, "imageRef": image_ref, "files": {}}
     for path in sorted(stage.rglob("*")):

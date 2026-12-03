@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/EthanHannn/personal-library/internal/storage"
 )
 
 func catalogFixture(t *testing.T) http.Handler {
@@ -135,6 +137,25 @@ func TestCatalogSortsAndStablePages(t *testing.T) {
 	}
 	if r := catalogResult(t, h, "page=10&search=missing"); r.Books == nil || len(r.Books) != 0 || r.Pagination.TotalPages != 0 || r.Pagination.Page != 1 {
 		t.Fatalf("empty page: %+v", r)
+	}
+}
+
+func TestCatalogAdvertisesAnAcceptedLastPage(t *testing.T) {
+	h, db := serviceFixture(t)
+	if _, err := db.Write.Exec(`
+		WITH RECURSIVE sequence(id) AS (VALUES (100) UNION ALL SELECT id+1 FROM sequence WHERE id < ?)
+		INSERT INTO books(id,title,author,tag1,tag2,size,intro,status,word_count,chapter_count,has_content,created_at,updated_at)
+		SELECT id,'书名','作者','','','','','APPROVED',0,0,0,0,0 FROM sequence;
+		INSERT INTO rating_snapshots SELECT id,0,0,0,0,0,0,0,0 FROM books WHERE id>=100`, 99+storage.MaxCatalogPage); err != nil {
+		t.Fatal(err)
+	}
+	first := catalogResult(t, h, "page=1&limit=1")
+	if first.Pagination.TotalPages != storage.MaxCatalogPage || first.Pagination.Total != storage.MaxCatalogPage+1 {
+		t.Fatalf("pagination: %+v", first.Pagination)
+	}
+	last := catalogResult(t, h, fmt.Sprintf("page=%d&limit=1", first.Pagination.TotalPages))
+	if last.Pagination.Page != first.Pagination.TotalPages || len(last.Books) != 1 {
+		t.Fatalf("last page: %+v", last)
 	}
 }
 

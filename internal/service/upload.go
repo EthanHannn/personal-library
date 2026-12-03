@@ -65,6 +65,9 @@ func (a manageAPI) uploadCover(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(2 * time.Minute))
+	_ = controller.SetWriteDeadline(time.Now().Add(2*time.Minute + 30*time.Second))
 	id, err := integer(r.PathValue("id"), 0, 1, 1<<53-1)
 	if err != nil {
 		gateway.Error(w, 400, "invalid_book", "作品编号无效")

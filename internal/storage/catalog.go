@@ -7,6 +7,8 @@ import (
 	"github.com/EthanHannn/personal-library/internal/storage/dbgen"
 )
 
+const MaxCatalogPage = 10000
+
 type CatalogParams struct {
 	Search, Author, Tag, Tag1, Tag2, SortBy string
 	MinScore, MaxScore                      float64
@@ -35,7 +37,7 @@ func (s *Repository) Catalog(ctx context.Context, p CatalogParams) (CatalogResul
 	if err != nil {
 		return result, err
 	}
-	result.TotalPages = (result.Stats.Total + p.Limit - 1) / p.Limit
+	result.TotalPages = min((result.Stats.Total+p.Limit-1)/p.Limit, MaxCatalogPage)
 	result.Page = min(p.Page, max(1, result.TotalPages))
 	result.Books, err = q.CatalogPage(ctx, dbgen.CatalogPageParams{Search: p.Search, Author: p.Author, Tag: p.Tag, Tag1: p.Tag1, Tag2: p.Tag2, MinScore: p.MinScore, MaxScore: p.MaxScore, MinPopularity: p.MinPopularity, MinWords: p.MinWords, MaxWords: p.MaxWords, OnlyContent: p.OnlyContent, SortBy: p.SortBy, PageLimit: p.Limit, PageOffset: (result.Page - 1) * p.Limit})
 	if err != nil {

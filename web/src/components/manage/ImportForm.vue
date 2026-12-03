@@ -28,6 +28,8 @@ const validation = shallowRef('')
 const { pending, error, run } = useMutation()
 let detectGen = 0
 let uploadTimer = 0
+const ENCODING_CHUNK_BYTES = 64 * 1024
+const ENCODING_SCAN_BYTES = 1024 * 1024
 
 watch(pending, active => {
   clearInterval(uploadTimer)
@@ -43,37 +45,45 @@ function revokeCoverPreview() {
     coverPreview.value = ''
   }
 }
-onBeforeUnmount(() => { revokeCoverPreview(); clearInterval(uploadTimer) })
+onBeforeUnmount(() => { detectGen++; revokeCoverPreview(); clearInterval(uploadTimer) })
 
 async function detectTxtEncoding(file: File, gen: number) {
   if (typeof file.slice !== 'function') return
   try {
-    const sampleSize = Math.min(65536, file.size)
-    const slice = file.slice(0, sampleSize)
-    if (typeof slice.arrayBuffer !== 'function') return
-    const bytes = new Uint8Array(await slice.arrayBuffer())
-    if (gen !== detectGen) return
-    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-      form.value.encoding = 'utf-8'
-      detectedEncoding.value = '已自动识别为 UTF-8（含 BOM）'
+    const scanEnd = Math.min(ENCODING_SCAN_BYTES, file.size)
+    for (let offset = 0; offset < scanEnd; offset += ENCODING_CHUNK_BYTES) {
+      const windowSize = Math.min(ENCODING_CHUNK_BYTES, scanEnd - offset)
+      // 多读三个字节，供窗口末尾的多字节字符完成解码。
+      const end = Math.min(offset + windowSize + 3, file.size)
+      const slice = file.slice(offset, end)
+      if (typeof slice.arrayBuffer !== 'function') return
+      const bytes = new Uint8Array(await slice.arrayBuffer())
+      if (gen !== detectGen) return
+      if (!bytes.subarray(0, windowSize).some(byte => byte >= 0x80)) continue
+      if (offset === 0 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+        form.value.encoding = 'utf-8'
+        detectedEncoding.value = '已自动识别为 UTF-8（含 BOM）'
+        return
+      }
+      try {
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: end < file.size })
+        form.value.encoding = 'utf-8'
+        detectedEncoding.value = '已自动识别为 UTF-8（可手动调整）'
+      } catch {
+        form.value.encoding = 'gb18030'
+        detectedEncoding.value = '已自动识别为 GB18030 / GBK（可手动调整）'
+      }
       return
     }
-    let end = bytes.length
-    if (file.size > sampleSize) {
-      while (end > 0 && (bytes[end - 1]! & 0xc0) === 0x80) end--
-      if (end > 0 && (bytes[end - 1]! & 0x80) !== 0) end--
-    }
-    try {
-      new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end))
-      form.value.encoding = 'utf-8'
-      detectedEncoding.value = '已自动识别为 UTF-8（可手动调整）'
-    } catch {
-      form.value.encoding = 'gb18030'
-      detectedEncoding.value = '已自动识别为 GB18030 / GBK（可手动调整）'
-    }
+    detectedEncoding.value = '前部均为纯 ASCII，暂无法区分 UTF-8 / GBK，可手动确认编码'
   } catch {
-    // Keep manual selection if browser slice/decode fails.
+    // 读取样本失败时保留当前编码。
   }
+}
+
+function changeEncoding() {
+  detectGen++
+  detectedEncoding.value = ''
 }
 
 function applyFile(kind: 'txt' | 'cover', file: File | null) {
@@ -175,7 +185,7 @@ async function submit() {
       <p class="muted">封面会在确认入库时绑定；未选择时保留书目原有封面，也可稍后自动补全。</p>
     </template>
     <label v-else>TXT 相对路径<input v-model="form.path" required maxlength="1000" placeholder="例如：新书/作品.txt" :disabled="pending"></label>
-    <label>文件编码<select v-model="form.encoding" @change="detectedEncoding = ''"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>
+    <label>文件编码<select v-model="form.encoding" @change="changeEncoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>
     <div class="form-pair"><label>书名<input v-model="form.title" required maxlength="200"></label><label>作者<input v-model="form.author" maxlength="200"></label></div>
     <div class="form-pair"><label>主分类<input v-model="form.tag1" maxlength="100"></label><label>副分类<input v-model="form.tag2" maxlength="100"></label></div>
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>

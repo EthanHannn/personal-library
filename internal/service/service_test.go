@@ -139,6 +139,35 @@ func TestStaticAndAPIBoundaries(t *testing.T) {
 	}
 }
 
+func TestChapterWindowOnlyReturnsCursorWhenMoreChaptersExist(t *testing.T) {
+	h, db := serviceFixture(t)
+	if _, err := db.Write.Exec(`UPDATE chapters SET end_offset=1 WHERE id=10;
+		INSERT INTO chapters VALUES(11,42,1,2,'第二章',1,2)`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(after, next string) {
+		t.Helper()
+		w := call(h, http.MethodGet, "/api/v1/books/42/chapters?limit=2"+after, "owner")
+		var result struct {
+			Chapters  []json.RawMessage
+			NextAfter json.RawMessage
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != http.StatusOK || len(result.Chapters) != 2 || string(result.NextAfter) != next {
+			t.Fatalf("expected two chapters and nextAfter=%s, got %d %s", next, w.Code, w.Body)
+		}
+	}
+	check("", "null")
+
+	if _, err := db.Write.Exec(`INSERT INTO chapters VALUES(12,42,1,3,'第三章',2,3)`); err != nil {
+		t.Fatal(err)
+	}
+	check("", "2")
+	check("&after=1", "null")
+}
+
 func TestBusinessReadsAndIdentity(t *testing.T) {
 	h, _ := serviceFixture(t)
 	checks := map[string][]string{

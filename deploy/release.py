@@ -59,6 +59,9 @@ def verify_bundle(stage):
         raise ValueError("Invalid image identity")
     if not re.fullmatch("sha256:[0-9a-f]{64}", package.get("configId", "")) or package.get("imageRef") != "personal-library:release-" + package["revision"][:12]:
         raise ValueError("Invalid portable image identity")
+    schema_version = package.get("schemaVersion")
+    if type(schema_version) is not int or schema_version < 1:
+        raise ValueError("Invalid release schema version")
     files = package["files"]
     if set(files) != {p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file()} - {"package.json"}:
         raise ValueError("Package has missing or unexpected files")
@@ -67,6 +70,13 @@ def verify_bundle(stage):
         if path.is_symlink() or fingerprint(path)["sha256"] != expected:
             raise ValueError("Package fingerprint mismatch")
     return package
+
+
+def verify_import_report(imported, expected_schema_version):
+    if not imported["complete"] or imported["integrityCheck"] != "ok" or imported["schemaVersion"] != expected_schema_version:
+        raise ValueError("Import did not complete its full integrity checks")
+    if not imported["tables"] or any(row["sourceRows"] != row["targetRows"] or row["sourceSha256"] != row["targetSha256"] for row in imported["tables"]):
+        raise ValueError("Legacy field reconciliation failed")
 
 
 def maintenance_config(original):
@@ -279,10 +289,7 @@ def deploy(stage):
                 "--novels", "/data/novels", "--manifest", "/manifest.json", "--portal-user", ENV["PORTAL_ALLOWED_USER"],
                 "--source-version", state["oldRevision"] + "-" + ident, stdout=report)
         imported = json.loads((reports / "import.json").read_text(encoding="utf-8"))
-        if not imported["complete"] or imported["integrityCheck"] != "ok" or imported["schemaVersion"] != 5:
-            raise ValueError("Import did not complete its full integrity checks")
-        if not imported["tables"] or any(row["sourceRows"] != row["targetRows"] or row["sourceSha256"] != row["targetSha256"] for row in imported["tables"]):
-            raise ValueError("Legacy field reconciliation failed")
+        verify_import_report(imported, package["schemaVersion"])
         state["importSeconds"] = imported["elapsedSeconds"]
         # Drain old nginx workers before starting a new writable backend at the
         # original port. They must not bypass the newly installed marker.

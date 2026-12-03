@@ -87,7 +87,7 @@ func catalogParameters(v url.Values) (storage.CatalogParams, error) {
 		key                string
 		to                 *int64
 		fallback, min, max int64
-	}{{"page", &p.Page, 1, 1, 10000}, {"limit", &p.Limit, 24, 1, 48}, {"minPopularity", &p.MinPopularity, 0, 0, 1<<53 - 1}, {"minWords", &p.MinWords, 0, 0, 1<<53 - 1}, {"maxWords", &p.MaxWords, 1<<53 - 1, 0, 1<<53 - 1}, {"onlyContent", &p.OnlyContent, 0, 0, 1}} {
+	}{{"page", &p.Page, 1, 1, storage.MaxCatalogPage}, {"limit", &p.Limit, 24, 1, 48}, {"minPopularity", &p.MinPopularity, 0, 0, 1<<53 - 1}, {"minWords", &p.MinWords, 0, 0, 1<<53 - 1}, {"maxWords", &p.MaxWords, 1<<53 - 1, 0, 1<<53 - 1}, {"onlyContent", &p.OnlyContent, 0, 0, 1}} {
 		n, err := integer(v.Get(item.key), item.fallback, item.min, item.max)
 		if err != nil {
 			return p, errors.New("页码、人数、字数或正文筛选无效，每页最多 48 本")

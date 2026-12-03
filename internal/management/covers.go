@@ -166,21 +166,31 @@ func doubanCover(body []byte, b Metadata) (string, error) {
 	}
 	return "", nil
 }
-func (m *Manager) removeOldCover(bookID int64, oldPath sql.NullString, newPath string) {
-	if !oldPath.Valid || oldPath.String == "" || oldPath.String == newPath {
+func (m *Manager) removeOldCover(ctx context.Context, conn *sql.Conn, bookID int64, oldPath sql.NullString, newPath string) {
+	if !oldPath.Valid || oldPath.String == newPath || !strings.HasPrefix(oldPath.String, fmt.Sprintf("%d-", bookID)) {
 		return
 	}
-	if strings.HasPrefix(oldPath.String, fmt.Sprintf("%d-", bookID)) {
+	// 在写事务内复核引用并清理，避免与重新启用同一文件的写入交错。
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	var inUse bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cover_assets WHERE book_id=? AND path=?)`, bookID, oldPath.String).Scan(&inUse); err == nil && !inUse {
 		_ = m.Covers.Remove(oldPath.String)
 	}
 }
 func (m *Manager) saveCoverAsset(ctx context.Context, bookID int64, sourceURL string, data []byte, expectedObserved sql.NullString, jobID string, expectedMeta *Metadata) (string, int64, error) {
 	sum := sha256.Sum256(data)
 	name := fmt.Sprintf("%d-%s.jpg", bookID, hex.EncodeToString(sum[:8]))
-	if err := writeAtomic(m.Covers, name, data); err != nil {
+	conn, err := m.DB.Write.Conn(ctx)
+	if err != nil {
 		return "", 0, err
 	}
-	tx, err := m.DB.Write.BeginTx(ctx, nil)
+	defer conn.Close()
+	// 请求取消时，写锁仍须持有到文件操作结束。
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
 	if err != nil {
 		return "", 0, err
 	}
@@ -210,6 +220,9 @@ func (m *Manager) saveCoverAsset(ctx context.Context, bookID int64, sourceURL st
 	if current != expectedObserved {
 		return "", 0, ErrConflict
 	}
+	if err := writeAtomic(m.Covers, name, data); err != nil {
+		return "", 0, err
+	}
 	now := time.Now().UnixMilli()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO cover_assets VALUES(?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET path=excluded.path,source_url=excluded.source_url,updated_at=excluded.updated_at`, bookID, name, sourceURL, now); err != nil {
 		return "", 0, err
@@ -217,7 +230,7 @@ func (m *Manager) saveCoverAsset(ctx context.Context, bookID int64, sourceURL st
 	if err = tx.Commit(); err != nil {
 		return "", 0, err
 	}
-	m.removeOldCover(bookID, expectedObserved, name)
+	m.removeOldCover(ctx, conn, bookID, expectedObserved, name)
 	return name, now, nil
 }
 func (m *Manager) SetCover(ctx context.Context, bookID int64, raw []byte) (int64, error) {

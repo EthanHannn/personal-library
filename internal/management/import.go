@@ -210,11 +210,6 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 	if err != nil || sum != p.File.SHA256 {
 		return p, ErrConflict
 	}
-	if p.Cover != nil {
-		if err := m.checkImportCover(p.Cover); err != nil {
-			return p, err
-		}
-	}
 	tx, err := m.DB.Write.BeginTx(ctx, nil)
 	if err != nil {
 		return p, err
@@ -233,6 +228,20 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 		}
 		if has != 0 || version != p.BookVersion {
 			return p, ErrConflict
+		}
+		if p.Cover != nil && j.Kind == "collect" {
+			var hasCover bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cover_assets WHERE book_id=?) OR EXISTS(SELECT 1 FROM covers WHERE book_id=? AND legacy_path LIKE '/covers/%')`, p.BookID, p.BookID).Scan(&hasCover); err != nil {
+				return p, err
+			}
+			if hasCover {
+				p.Cover = nil
+			}
+		}
+	}
+	if p.Cover != nil {
+		if err := m.checkImportCover(p.Cover); err != nil {
+			return p, err
 		}
 	}
 	var duplicate int

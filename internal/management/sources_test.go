@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"bytes"
 	"image"
 	"image/color"
 	"image/png"
-	"bytes"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
@@ -402,6 +402,63 @@ func TestSourceSearchFormEncoding(t *testing.T) {
 	}
 	if _, err := url.Parse(s.Config.BaseURL); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCollectConfirmationKeepsCoverUploadedAfterPreview(t *testing.T) {
+	m, _ := fixture(t)
+	ctx := context.Background()
+	if _, err := m.DB.Write.Exec(`INSERT INTO books(id,title,author,tag1,tag2,size,intro,status,chapter_count,word_count,has_content,created_at,updated_at)
+		VALUES(42,'测试书','作者','','','','','APPROVED',0,0,0,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	s := pagedSource(t, m)
+	config := s.Config
+	config.Book.Cover = attr(`meta[property="og:image"]`, "content")
+	s, err := m.SaveSource(ctx, s.ID, s.Version, true, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawCover := uploadImage(t)
+	m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/book":
+			return response(200, []byte(`<meta property="og:image" content="/cover.png"><h1>测试书</h1><span class="author">作者</span><div id="list"><a href="/c1">第一章</a></div>`)), nil
+		case "/cover.png":
+			return response(200, rawCover), nil
+		case "/c1":
+			return response(200, []byte(`<h1>第一章</h1><div id="content">测试正文。</div>`)), nil
+		default:
+			return response(404, nil), nil
+		}
+	})
+	job := enqueue(t, m, "collect", Input{BookID: 42, SourceID: s.ID, URL: "https://example.com/book", MaxChapters: 1})
+	m.RunOne(ctx)
+	review := state(t, m, job.ID, "review")
+	var p Preview
+	if err := json.Unmarshal(review.Result, &p); err != nil || p.Cover == nil {
+		t.Fatalf("expected cover in collection preview: %+v, %v", p, err)
+	}
+	if _, err := m.SetCover(ctx, 42, rawCover); err != nil {
+		t.Fatal(err)
+	}
+	var manualPath string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=42`).Scan(&manualPath); err != nil || manualPath == p.Cover.Path {
+		t.Fatalf("manual cover path %q: %v", manualPath, err)
+	}
+	if err := m.Action(ctx, job.ID, "confirm"); err != nil {
+		t.Fatal(err)
+	}
+	m.RunOne(ctx)
+	state(t, m, job.ID, "completed")
+	var hasContent, chapters int
+	var currentPath string
+	if err := m.DB.Read.QueryRow(`SELECT b.has_content,(SELECT count(*) FROM chapters WHERE book_id=b.id),a.path
+		FROM books b JOIN cover_assets a ON a.book_id=b.id WHERE b.id=42`).Scan(&hasContent, &chapters, &currentPath); err != nil {
+		t.Fatal(err)
+	}
+	if hasContent != 1 || chapters != 1 || currentPath != manualPath {
+		t.Fatalf("content=%d chapters=%d cover=%q, want manual cover %q", hasContent, chapters, currentPath, manualPath)
 	}
 }
 

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import package_release
 import release
 import update_image
 
@@ -32,6 +33,7 @@ class ReleaseTests(unittest.TestCase):
             asset = root / "image.tar"
             asset.write_bytes(b"verified-image")
             manifest = {"format": "personal-library/release@1", "revision": "a" * 40,
+                        "schemaVersion": 7,
                         "imageId": "sha256:" + "b" * 64, "configId": "sha256:" + "c" * 64,
                         "imageRef": "personal-library:release-" + "a" * 12,
                         "files": {"image.tar": hashlib.sha256(asset.read_bytes()).hexdigest()}}
@@ -44,6 +46,15 @@ class ReleaseTests(unittest.TestCase):
             (root / "unexpected.py").write_bytes(b"extra")
             with self.assertRaises(ValueError):
                 release.verify_bundle(root)
+
+    def test_import_report_matches_packaged_schema_version(self):
+        expected = package_release.schema_version(Path(__file__).resolve().parents[1])
+        report = {"complete": True, "integrityCheck": "ok", "schemaVersion": expected,
+                  "tables": [{"sourceRows": 1, "targetRows": 1,
+                              "sourceSha256": "a" * 64, "targetSha256": "a" * 64}]}
+        release.verify_import_report(report, expected)
+        with self.assertRaisesRegex(ValueError, "integrity checks"):
+            release.verify_import_report({**report, "schemaVersion": expected - 1}, expected)
 
     def test_manifest_uses_target_timestamp_and_rejects_changed_body(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -47,6 +47,52 @@ it('updates the deep link to the chosen conflict position so a refresh keeps the
   })
 })
 
+it('starts speech at the first paragraph after replacing a full window', async () => {
+  class Utterance { onend?: () => void; constructor(public text: string) {} }
+  const speak = vi.fn<(utterance: Utterance) => void>()
+  vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+  vi.stubGlobal('speechSynthesis', {
+    speak, cancel: vi.fn(), resume: vi.fn(),
+    getVoices: () => [{ voiceURI: 'zh-test', lang: 'zh-CN' }],
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })
+
+  const firstParagraph = '甲'.repeat(175)
+  const secondParagraph = '乙'.repeat(175)
+  // 用空白填满窗口，旧块仍只有两段可朗读正文。
+  const oldText = firstParagraph + '\n' + ' '.repeat(768 * 1024) + '\n' + secondParagraph
+  const newText = '新块开头\n第二段\n第三段\n第四段\n第五段'
+  const chapterEnd = oldText.length + newText.length
+  const first = { ...content(1, oldText), blockEnd: oldText.length, chapterEnd, nextCursor: 'next-block' }
+  const next = { ...content(1, newText), blockToken: 'next-block', blockStart: oldText.length, blockEnd: chapterEnd, chapterEnd }
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 1, updatedAt: 124 } })
+    if (path.includes('/content?cursor=next-block')) return response(next)
+    return response({ ...reading(1), content: first, next: null })
+  }))
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) },
+    { path: '/book/:id', component: { render: () => null } },
+  ] })
+  await router.push('/read/307'); await router.isReady()
+  const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
+  try {
+    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+    await wrapper.findAll('button').find(button => button.text() === '朗读')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '下一段')!.trigger('click')
+    expect(speak.mock.lastCall?.[0].text).toBe(secondParagraph)
+    speak.mock.lastCall?.[0].onend?.()
+    await vi.waitFor(() => expect(speak.mock.lastCall?.[0].text).toBe('新块开头'))
+    expect(wrapper.text()).toContain('第 1 / 5 段')
+  } finally {
+    wrapper.unmount()
+    await vi.waitFor(async () => {
+      const record = await updateLocal(307, () => {})
+      expect(record.draft).toBeNull(); expect(record.pending).toBeNull()
+    })
+  }
+})
+
 it('turns the reader into a Word document for work mode and leaves with Escape', async () => {
   const originalTitle = document.title
   vi.stubGlobal('fetch', vi.fn(async (_path: string, options?: RequestInit) => {

@@ -9,32 +9,39 @@ import (
 	"github.com/EthanHannn/personal-library/internal/gateway"
 )
 
-func TestOnlyUploadReceivesLongRequestBudget(t *testing.T) {
-	mux := http.NewServeMux()
-	check := func(w http.ResponseWriter, r *http.Request) {
-		deadline, ok := r.Context().Deadline()
-		left := time.Until(deadline)
-		long := r.Method == "POST" && r.URL.Path == "/api/v1/manage/uploads"
-		if !ok || (long && left < 29*time.Minute) || (!long && left > 5*time.Second) {
-			t.Errorf("%s %s: deadline %s", r.Method, r.URL.Path, left)
-		}
-		w.WriteHeader(204)
-	}
-	mux.HandleFunc("POST /api/v1/manage/uploads", check)
-	mux.HandleFunc("POST /api/v1/manage/jobs", check)
-	mux.HandleFunc("GET /api/v1/me", check)
-	app := &App{requests: make(chan struct{}, 8)}
+func TestRequestBudgets(t *testing.T) {
 	c, _ := gateway.Parse("owner", "https://library.test", "https://auth.test", "https://portal.test")
-	h := app.Handler(c, mux, "test")
-	for _, item := range []struct{ method, path, media string }{{"POST", "/api/v1/manage/uploads", "multipart/form-data; boundary=test"}, {"POST", "/api/v1/manage/jobs", "application/json"}, {"GET", "/api/v1/me", ""}} {
-		r := httptest.NewRequest(item.method, item.path, nil)
-		r.Header.Set("Remote-User", "owner")
-		r.Header.Set("Origin", c.Origin)
-		r.Header.Set("Content-Type", item.media)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		if w.Code != 204 {
-			t.Fatal(w.Code, w.Body.String())
-		}
+	for _, item := range []struct {
+		method, path, media string
+		budget              time.Duration
+	}{
+		{"POST", "/api/v1/manage/uploads", "multipart/form-data; boundary=test", 30 * time.Minute},
+		{"POST", "/api/v1/books/42/cover", "multipart/form-data; boundary=test", 2 * time.Minute},
+		{"GET", "/api/v1/books/42/cover", "", 5 * time.Second},
+		{"POST", "/api/v1/books/42/other/cover", "application/json", 5 * time.Second},
+		{"POST", "/api/v1/manage/jobs", "application/json", 5 * time.Second},
+		{"GET", "/api/v1/me", "", 5 * time.Second},
+	} {
+		t.Run(item.method+" "+item.path, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc(item.method+" "+item.path, func(w http.ResponseWriter, r *http.Request) {
+				deadline, ok := r.Context().Deadline()
+				left := time.Until(deadline)
+				if !ok || left <= item.budget-time.Second || left > item.budget {
+					t.Errorf("deadline in %s, want about %s", left, item.budget)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			app := &App{requests: make(chan struct{}, 8)}
+			r := httptest.NewRequest(item.method, item.path, nil)
+			r.Header.Set("Remote-User", "owner")
+			r.Header.Set("Origin", c.Origin)
+			r.Header.Set("Content-Type", item.media)
+			w := httptest.NewRecorder()
+			app.Handler(c, mux, "test").ServeHTTP(w, r)
+			if w.Code != http.StatusNoContent {
+				t.Fatal(w.Code, w.Body.String())
+			}
+		})
 	}
 }

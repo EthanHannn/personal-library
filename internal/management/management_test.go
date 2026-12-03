@@ -3,6 +3,7 @@ package management
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -574,6 +575,47 @@ func TestCoverLooseMatchCooldownBypassSourceFallbackAndSetCover(t *testing.T) {
 	if f, err := m.Covers.Open(firstPath); err == nil {
 		f.Close()
 		t.Fatalf("old cover %s was not removed", firstPath)
+	}
+}
+
+func TestCoverCleanupPreservesReactivatedAsset(t *testing.T) {
+	m, _ := fixture(t)
+	ctx := context.Background()
+	const bookID = 42
+	if _, err := m.DB.Write.Exec(`INSERT INTO books(id,title,author,tag1,tag2,size,intro,status,chapter_count,word_count,has_content,created_at,updated_at)
+		VALUES(42,'测试书','作者','','','','','APPROVED',0,0,0,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	save := func(data string, old sql.NullString) sql.NullString {
+		t.Helper()
+		path, _, err := m.saveCoverAsset(ctx, bookID, "upload:sha256:"+data, []byte(data), old, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sql.NullString{String: path, Valid: true}
+	}
+	a := save("cover A", sql.NullString{})
+	b := save("cover B", a)
+	if _, err := m.Covers.Stat(a.String); !os.IsNotExist(err) {
+		t.Fatalf("obsolete cover A still exists: %v", err)
+	}
+	if restored := save("cover A", b); restored != a {
+		t.Fatalf("restored path %q, want %q", restored.String, a.String)
+	}
+
+	// 模拟 A→B 的清理晚于 B→A 提交。
+	conn, err := m.DB.Write.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	m.removeOldCover(ctx, conn, bookID, a, b.String)
+	var current string
+	if err := m.DB.Read.QueryRow(`SELECT path FROM cover_assets WHERE book_id=?`, bookID).Scan(&current); err != nil || current != a.String {
+		t.Fatalf("current cover path %q: %v", current, err)
+	}
+	if data, err := m.Covers.ReadFile(current); err != nil || string(data) != "cover A" {
+		t.Fatalf("reactivated cover data %q: %v", data, err)
 	}
 }
 

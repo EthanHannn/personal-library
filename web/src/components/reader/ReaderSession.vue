@@ -43,10 +43,9 @@ const paragraphs = computed(() => loader.blocks.value.flatMap(block => {
 const tts = useReaderTts(paragraphs, prefs.preferences, index => viewport.value?.follow(index), async () => {
   if (blocked.value || document.hidden || !loader.blocks.value.at(-1)?.nextCursor) return null
   const count = paragraphs.value.length
-  const previousBlock = loader.blocks.value.at(-1)
-  await more(true)
-  if (blocked.value || previousBlock === loader.blocks.value.at(-1)) return null
-  return paragraphs.value.length > count ? count : 0
+  const { loaded, replaced } = await more(true)
+  if (blocked.value || !loaded) return null
+  return replaced ? 0 : count
 })
 const blocked = computed(() => progress.expired.value || progress.taken.value || !!progress.conflict.value || checkingSession.value)
 const chapter = computed(() => loader.state.value?.content?.chapter.idx ?? (Number(route.query.c) || 1))
@@ -167,8 +166,9 @@ async function restartChapter() {
 
 async function more(fromSpeech = false) {
   snapshot(); await progress.persist()
-  const replaced = await loader.append()
-  if (replaced) { if (!fromSpeech) tts.stop(); await restore(null) }
+  const result = await loader.append()
+  if (result.replaced) { if (!fromSpeech) tts.stop(); await restore(null) }
+  return result
 }
 
 async function settings(value: Preferences) {
