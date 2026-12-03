@@ -1,0 +1,55 @@
+{
+  "format": "personal-library/source-pack@1",
+  "sources": [
+    {
+      "config": {
+        "name": "全本小说网",
+        "group": "全本",
+        "kind": "html",
+        "baseUrl": "https://www.quanben.io/",
+        "allowedHosts": ["www.quanben.io"],
+        "charset": "utf-8",
+        "intervalMs": 5000,
+        "search": {
+          "url": "https://www.quanben.io/index.php?c=book&a=search&keywords={query}",
+          "items": ".list2",
+          "title": {"selector": "h3 a"},
+          "author": {"selector": "span[itemprop=\"author\"]"},
+          "link": {"selector": "h3 a", "attr": "href"}
+        },
+        "book": {
+          "title": {"selector": "meta[property=\"og:novel:book_name\"]", "attr": "content"},
+          "author": {"selector": "meta[property=\"og:novel:author\"]", "attr": "content"},
+          "intro": {"selector": "meta[property=\"og:description\"]", "attr": "content"},
+          "category": {"selector": "meta[property=\"og:novel:category\"]", "attr": "content"},
+          "toc": {"selector": "meta[property=\"og:novel:read_url\"]", "attr": "content"},
+          "status": {"selector": "meta[property=\"og:novel:status\"]", "attr": "content"},
+          "cover": {"selector": "meta[property=\"og:image\"]", "attr": "content"}
+        },
+        "toc": {
+          "items": "ul.list3 li a",
+          "title": {"selector": "."},
+          "link": {"selector": ".", "attr": "href"}
+        },
+        "chapter": {
+          "title": {"selector": "h1.headline"},
+          "content": {"selector": "#content"},
+          "remove": ["script", ".ad", "ins"]
+        }
+      },
+      "sample": {
+        "url": "https://www.quanben.io/n/doupocangqiong/",
+        "title": "斗破苍穹",
+        "author": "天蚕土豆",
+        "query": "斗破苍穹"
+      },
+      "provenance": {
+        "repository": "https://github.com/XIU2/Yuedu",
+        "revision": "manual-20261130",
+        "path": "quanben.io",
+        "license": "custom",
+        "notes": "2026-11-30 从阿里云生产环境实测编写声明式 CSS 规则，支持 UTF-8 搜索、目录页与正文采集。"
+      }
+    }
+  ]
+}

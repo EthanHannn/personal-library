@@ -34,11 +34,8 @@ function selectType(value: '' | VoteType) {
 <template>
   <section id="my-votes" class="my-votes" aria-labelledby="my-votes-title">
     <div class="section-heading">
-      <div>
-        <h2 id="my-votes-title">我的评价</h2>
-        <p class="muted">显示当前选择，按评价时间从近到远排列；打开作品可修改或取消。</p>
-      </div>
-      <button class="text-button" :disabled="pending" @click="reload">刷新评价</button>
+      <h2 id="my-votes-title">我的评价</h2>
+      <button class="text-button" :disabled="pending" @click="reload">刷新</button>
     </div>
     <div class="vote-filter-wrap">
       <div class="segmented" role="tablist" aria-label="筛选评价">
@@ -64,10 +61,10 @@ function selectType(value: '' | VoteType) {
           <span class="badge" :class="badgeClass[entry.type]">{{ labels[entry.type] }}</span>
         </li>
       </ul>
-      <p v-else class="empty">{{ cursor ? '这一页没有更多评价了。' : type ? '还没有这一档评价。' : '还没有评价。在作品详情里选一档，留下自己的阅读印象。' }}</p>
+      <p v-else class="empty">{{ cursor ? '这一页没有更多评价了。' : type ? '还没有这一档评价。' : '暂无评价，在作品详情页可为书籍打分。' }}</p>
       <nav class="pagination" aria-label="评价翻页">
         <RouterLink v-if="cursor" class="button secondary" :to="{ path: '/profile', query: type ? { type } : {}, hash: '#my-votes' }">返回第一页</RouterLink>
-        <RouterLink v-if="data.nextCursor" class="button" :to="{ path: '/profile', query: { ...(type ? { type } : {}), cursor: data.nextCursor }, hash: '#my-votes' }">下一页 →</RouterLink>
+        <RouterLink v-if="data.nextCursor" class="button" :to="{ path: '/profile', query: { ...(type ? { type } : {}), cursor: data.nextCursor }, hash: '#my-votes' }">下一页</RouterLink>
       </nav>
     </template>
     <RouterLink v-if="error?.code === 'invalid_cursor'" to="/profile">返回第一页</RouterLink>
@@ -76,18 +73,24 @@ function selectType(value: '' | VoteType) {
 
 <style scoped>
 .my-votes { margin-top: var(--space-section); }
-.vote-filter-wrap { margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
-.vote-history { padding: 0; margin: 0; list-style: none; display: grid; gap: 10px; }
-.vote-history li {
-  padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--surface); box-shadow: var(--shadow-card);
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+.vote-filter-wrap { margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.vote-filter-wrap::-webkit-scrollbar { display: none; }
+.vote-filter-wrap .segmented { flex-wrap: nowrap; }
+.vote-history {
+  padding: 0; margin: 0; list-style: none;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden;
 }
+.vote-history li {
+  padding: 12px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.vote-history li + li { border-top: 1px solid var(--line); }
 .vote-history li > div { min-width: 0; }
-.vote-history h3 { margin: 0 0 6px; font: 650 17px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere; }
+.vote-history h3 { margin: 0 0 3px; font: 650 15.5px/1.4 var(--serif); color: var(--ink); overflow-wrap: anywhere; }
 .vote-history a { color: inherit; text-decoration: none; }
 .vote-history a:hover { color: var(--accent); text-decoration: underline; }
 .vote-history p { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.pagination { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; margin-top: 20px; }
-.empty { padding: 24px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 14px; }
+.pagination { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 14px; }
+.empty { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 13px; text-align: center; margin: 0; }
 </style>

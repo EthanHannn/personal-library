@@ -203,10 +203,14 @@ func (m *Manager) Upload(ctx context.Context, parts *multipart.Reader) (Job, err
 	id := hashBytes(canonical)
 	name := "upload-" + id + ".txt"
 	path := "_collected/" + name
-	var existing string
-	err := m.DB.Read.QueryRowContext(ctx, `SELECT id FROM library_jobs WHERE kind='import' AND json_extract(payload,'$.path')=? ORDER BY created_at DESC,id DESC LIMIT 1`, path).Scan(&existing)
+	// 同一批暂存文件从恢复到入队期间不能被清理。
+	m.stagingMutex.Lock()
+	defer m.stagingMutex.Unlock()
+	existing, err := scanJob(m.DB.Read.QueryRowContext(ctx, `SELECT `+jobColumns+` FROM library_jobs
+		WHERE kind='import' AND json_extract(payload,'$.path')=? AND status IN ('queued','running','review','completed')
+		ORDER BY created_at DESC,id DESC LIMIT 1`, path))
 	if err == nil {
-		return m.Job(ctx, existing)
+		return existing, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Job{}, err
@@ -280,20 +284,20 @@ func (m *Manager) previewImport(ctx context.Context, j Job) (Preview, error) {
 	var err error
 	upload := j.Input.Upload
 	if upload != nil && upload.IndexPath != "" {
-		f, err := m.Collected.Open(upload.IndexPath)
-		if err != nil {
+		f, openErr := m.Collected.Open(upload.IndexPath)
+		if openErr != nil {
 			return p, ErrConflict
 		}
-		data, err := boundedRead(f, MaxUploadMetadata)
+		data, readErr := boundedRead(f, MaxUploadMetadata)
 		f.Close()
 		var chapters []Chapter
 		ref, inspectErr := m.Reader.Inspect(j.Input.Path, j.Input.Encoding)
-		if err != nil || inspectErr != nil || hashBytes(data) != upload.IndexSHA256 || json.Unmarshal(data, &chapters) != nil || !validIndex(chapters, ref.Size) {
+		if readErr != nil || inspectErr != nil || hashBytes(data) != upload.IndexSHA256 || json.Unmarshal(data, &chapters) != nil || !validIndex(chapters, ref.Size) {
 			return p, ErrConflict
 		}
-		text, err := m.Reader.OpenSource(ref.Path)
-		if err != nil {
-			return p, err
+		text, openErr := m.Reader.OpenSource(ref.Path)
+		if openErr != nil {
+			return p, openErr
 		}
 		defer text.Close()
 		for _, c := range chapters[1:] {
@@ -306,7 +310,10 @@ func (m *Manager) previewImport(ctx context.Context, j Job) (Preview, error) {
 	} else {
 		p, err = m.preview(ctx, j, j.Input)
 	}
-	if err == nil && upload != nil && p.File.SHA256 != upload.TextSHA256 {
+	if err != nil {
+		return p, err
+	}
+	if upload != nil && p.File.SHA256 != upload.TextSHA256 {
 		return p, ErrConflict
 	}
 	if upload != nil {
@@ -315,7 +322,7 @@ func (m *Manager) previewImport(ctx context.Context, j Job) (Preview, error) {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("部分正文：已取得 %d / %d 个目录条目，详情见简介。", p.Source.Downloaded, p.Source.Total))
 		}
 	}
-	if err == nil && upload != nil && upload.Cover != nil {
+	if upload != nil && upload.Cover != nil {
 		err = m.checkImportCover(upload.Cover)
 		p.Cover = upload.Cover
 	}

@@ -3,7 +3,7 @@ import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import ReaderSession from './ReaderSession.vue'
-import { position, reading, response } from '../../test/fixtures'
+import { content, position, reading, response } from '../../test/fixtures'
 import { updateLocal } from '../../reader/localProgress'
 
 async function expectQuietRestore(wrapper: VueWrapper) {
@@ -121,4 +121,45 @@ it('supports chapter-end navigation, immersive chrome toggling, and shelf toggli
   await wrapper.get('.reader-end-nav button.primary').trigger('click')
   await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
   wrapper.unmount()
+})
+
+it('offers a chapter-start shortcut when opened mid-chapter and reloads block zero', async () => {
+  const headState = reading(2)
+  const tailContent = {
+    ...content(2, '后半段正文。\n最后一段。'),
+    blockToken: 'block-2-tail',
+    blockStart: 500,
+    blockEnd: 1000,
+    chapterStart: 0,
+    chapterEnd: 1000,
+  }
+  const tailState = {
+    ...headState,
+    content: tailContent,
+    progress: {
+      chapterIdx: 2,
+      percent: 0.6,
+      contentVersion: 'v'.repeat(64),
+      anchor: { block: 'block-2-tail', paragraph: 0, character: 0 },
+      revision: 3,
+      updatedAt: 1000,
+    },
+  }
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 4, updatedAt: 1001 } })
+    if (path.includes('chapter=2')) return response(headState)
+    return response(tailState)
+  }))
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) }] })
+  await router.push('/read/306'); await router.isReady()
+  const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('.reader-block-start').exists()).toBe(true))
+    expect(wrapper.text()).toContain('后半段正文。')
+    await wrapper.get('.reader-block-start button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.reader-block-start').exists()).toBe(false))
+    expect(wrapper.text()).toContain('这是正文😀。')
+  } finally {
+    wrapper.unmount()
+  }
 })

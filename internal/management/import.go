@@ -54,6 +54,16 @@ type Preview struct {
 
 var heading = regexp.MustCompile(`^(第[零〇一二三四五六七八九十百千万两0-9]+[章回节卷部集]|[Cc][Hh][Aa][Pp][Tt][Ee][Rr]\s+[0-9]+|序章|楔子|序言|引子|尾声|后记)(\s|[：:、.．]|$|\p{Han})`)
 
+func checkBookIdentity(target, source Metadata) error {
+	if strings.TrimSpace(target.Title) != strings.TrimSpace(source.Title) {
+		return fmt.Errorf("来源书名与目标书目不符，请核对后重新选择")
+	}
+	if author := strings.TrimSpace(target.Author); author != "" && author != strings.TrimSpace(source.Author) {
+		return fmt.Errorf("来源作者与目标书目不符，请核对后重新选择")
+	}
+	return nil
+}
+
 func (m *Manager) preview(ctx context.Context, j Job, in Input, known ...[]Chapter) (Preview, error) {
 	p := Preview{Metadata: in.Metadata, BookID: in.BookID, Warnings: []string{}, Chapters: []Chapter{}}
 	ref, err := m.Reader.Inspect(in.Path, in.Encoding)
@@ -139,8 +149,13 @@ func (m *Manager) preview(ctx context.Context, j Job, in Input, known ...[]Chapt
 	p.ChapterCount = len(chapters)
 	p.Chapters = chapters[:min(12, len(chapters))]
 	if p.BookID > 0 {
+		var target Metadata
 		var has int
-		if err := m.DB.Read.QueryRowContext(ctx, `SELECT has_content,updated_at FROM books WHERE id=?`, p.BookID).Scan(&has, &p.BookVersion); err != nil {
+		if err := m.DB.Read.QueryRowContext(ctx, `SELECT title,author,tag1,tag2,intro,has_content,updated_at FROM books WHERE id=?`, p.BookID).
+			Scan(&target.Title, &target.Author, &target.Tag1, &target.Tag2, &target.Intro, &has, &p.BookVersion); err != nil {
+			return p, err
+		}
+		if err := checkBookIdentity(target, p.Metadata); err != nil {
 			return p, err
 		}
 		if has != 0 {
@@ -205,6 +220,21 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 		return p, err
 	}
 	defer tx.Rollback()
+	if p.BookID > 0 {
+		var target Metadata
+		var has int
+		var version int64
+		if err := tx.QueryRowContext(ctx, `SELECT title,author,has_content,updated_at FROM books WHERE id=?`, p.BookID).
+			Scan(&target.Title, &target.Author, &has, &version); err != nil {
+			return p, err
+		}
+		if err := checkBookIdentity(target, p.Metadata); err != nil {
+			return p, err
+		}
+		if has != 0 || version != p.BookVersion {
+			return p, ErrConflict
+		}
+	}
 	var duplicate int
 	if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM files WHERE sha256=? OR path=?)+(SELECT count(*) FROM books WHERE title=? AND author=? AND id<>?)`, sum, p.File.Path, p.Title, p.Author, p.BookID).Scan(&duplicate); err != nil {
 		return p, err
@@ -223,7 +253,12 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 			return p, err
 		}
 	} else {
-		r, err := tx.ExecContext(ctx, `UPDATE books SET title=?,author=?,tag1=?,tag2=?,intro=?,status='APPROVED',chapter_count=?,word_count=?,has_content=1,updated_at=? WHERE id=? AND has_content=0 AND updated_at=?`, p.Title, p.Author, p.Tag1, p.Tag2, p.Intro, p.ChapterCount, p.Words, max(now, p.BookVersion+1), p.BookID, p.BookVersion)
+		r, err := tx.ExecContext(ctx, `UPDATE books SET
+			tag1=CASE WHEN trim(tag1)='' THEN ? ELSE tag1 END,
+			tag2=CASE WHEN trim(tag2)='' THEN ? ELSE tag2 END,
+			intro=CASE WHEN trim(intro)='' THEN ? ELSE intro END,
+			status='APPROVED',chapter_count=?,word_count=?,has_content=1,updated_at=?
+			WHERE id=? AND has_content=0 AND updated_at=?`, p.Tag1, p.Tag2, p.Intro, p.ChapterCount, p.Words, max(now, p.BookVersion+1), p.BookID, p.BookVersion)
 		if err != nil {
 			return p, err
 		}
@@ -246,8 +281,12 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 	if _, err = tx.ExecContext(ctx, `INSERT INTO book_contents VALUES(?,?,?,1)`, p.BookID, version, fileID); err != nil {
 		return p, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO chapters(book_id,content_version,idx,title,start_offset,end_offset) SELECT ?,?,idx,title,start_offset,end_offset FROM job_chapters WHERE job_id=? ORDER BY idx`, p.BookID, version, j.ID); err != nil {
+	copied, err := tx.ExecContext(ctx, `INSERT INTO chapters(book_id,content_version,idx,title,start_offset,end_offset) SELECT ?,?,idx,title,start_offset,end_offset FROM job_chapters WHERE job_id=? ORDER BY idx`, p.BookID, version, j.ID)
+	if err != nil {
 		return p, err
+	}
+	if n, err := copied.RowsAffected(); err != nil || n != int64(p.ChapterCount) {
+		return p, ErrConflict
 	}
 	if p.Source != nil {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO book_sources(book_id,source,source_id,source_url,complete,rule_version,collected_at) VALUES(?,?,?,?,?,?,?)`, p.BookID, p.Source.Name, p.Source.ID, p.Source.URL, p.Source.Complete, p.Source.RuleVersion, p.Source.CollectedAt); err != nil {

@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import type { CategoryPick } from '../../api'
 import BookList from '../catalog/BookList.vue'
+import AppIcon from '../ui/AppIcon.vue'
 
 const props = defineProps<{ picks: CategoryPick[] }>()
 const activeName = shallowRef(props.picks[0]?.name ?? '')
@@ -16,11 +17,8 @@ const current = computed(() => props.picks.find(item => item.name === activeName
 <template>
   <section v-if="picks.length" class="home-section" aria-labelledby="category-picks-title">
     <div class="section-heading">
-      <div>
-        <h2 id="category-picks-title">分类精选</h2>
-        <p class="muted">按常用分类浏览代表高分作品。</p>
-      </div>
-      <RouterLink v-if="current" :to="`/category/${encodeURIComponent(current.name)}`">查看「{{ current.name }}」全部 →</RouterLink>
+      <h2 id="category-picks-title">分类精选</h2>
+      <RouterLink v-if="current" :to="`/category/${encodeURIComponent(current.name)}`"><span>查看全部</span><AppIcon name="chevron-right" /></RouterLink>
     </div>
     <div class="category-tabs-wrap">
       <div class="segmented" role="tablist" aria-label="热门分类">
@@ -44,7 +42,9 @@ const current = computed(() => props.picks.find(item => item.name === activeName
 
 <style scoped>
 .home-section { margin-top: var(--space-section); }
-.category-tabs-wrap { margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
-.tab-count { font-size: 12px; color: var(--muted); font-weight: 400; }
+.category-tabs-wrap { margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.category-tabs-wrap::-webkit-scrollbar { display: none; }
+.category-tabs-wrap .segmented { flex-wrap: nowrap; }
+.tab-count { font-size: 11.5px; color: var(--muted); font-weight: 400; }
 .segmented-item[aria-selected=true] .tab-count { color: var(--accent); font-weight: 600; }
 </style>

@@ -19,7 +19,7 @@ export function useChapterLoader(bookId: number) {
   const bytes = (value: ReadingState) => (value.content?.text.length ?? 0) * 2
 
   function remember(value: ReadingState) {
-    if (!value.content) return
+    if (!value.content || value.content.blockStart > value.content.chapterStart) return
     cache.delete(value.content.chapter.idx); cache.set(value.content.chapter.idx, value)
     while (cache.size > 3 || [...cache.values()].reduce((n, v) => n + bytes(v), 0) > CACHE_BYTES - blocks.value.reduce((n, b) => n + b.text.length * 2, 0)) {
       const first = cache.keys().next().value

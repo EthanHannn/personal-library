@@ -18,7 +18,7 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
     <button class="reader-control" :disabled="previous === null || blocked" @click="previous !== null && emit('navigate', previous)"><AppIcon name="chevron-left" /><span>上一章</span></button>
     <button class="reader-control" :disabled="blocked || !book" @click="emit('panel', 'directory')"><AppIcon name="list" /><span>目录</span></button>
     <button class="reader-control" @click="emit('panel', 'settings')"><AppIcon name="settings" /><span>设置</span></button>
-    <button class="reader-control" :disabled="blocked || !book" @click="emit('toggle-work')"><AppIcon name="briefcase" /><span>搬砖</span></button>
+    <button class="reader-control reader-control-work" :disabled="blocked || !book" @click="emit('toggle-work')"><AppIcon name="briefcase" /><span>搬砖</span></button>
     <button class="reader-control" :disabled="blocked || !book" @click="emit('panel', 'tts')"><AppIcon name="headphones" /><span>{{ speaking ? '朗读中' : '朗读' }}</span></button>
     <button class="reader-control" :disabled="next === null || blocked" @click="next !== null && emit('navigate', next)"><AppIcon name="chevron-right" /><span>下一章</span></button>
   </nav>
@@ -42,8 +42,9 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
 @media (max-width: 600px) {
   .reader-toolbar { padding-inline: 8px 16px; }
   .reader-title-row { gap: 6px; }
-  .reader-navigation { gap: 0; }
+  .reader-navigation { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
   .reader-control { flex-direction: column; min-height: 54px; gap: 3px; font-size: 11px; }
+  .reader-control-work { display: none; }
   .reader-control .app-icon { width: 21px; height: 21px; }
 }
 </style>

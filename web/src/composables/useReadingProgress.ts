@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import { APIError, requestJSON } from '../api'
 import type { Position, Progress } from '../api'
-import { acknowledge, claim, OwnershipError, prepareMutation, resolveLocal, saveDraft, updateLocal } from '../reader/localProgress'
+import { acknowledge, claim, OwnershipError, prepareMutation, rejectMutation, resolveLocal, saveDraft, updateLocal } from '../reader/localProgress'
 import type { LocalProgress } from '../reader/localProgress'
 import { samePosition } from '../reader/text'
 
@@ -9,7 +9,7 @@ export function useReadingProgress(bookId: number) {
   const owner = crypto.randomUUID()
   const server = shallowRef<Progress | null>(null)
   const local = shallowRef<LocalProgress | null>(null)
-  const conflict = shallowRef<{ local: Position; remote: Progress | null } | null>(null)
+  const conflict = shallowRef<{ local: Position; remote: Progress | null; localUpdatedAt?: number | null } | null>(null)
   const ready = shallowRef(false)
   const expired = shallowRef(false)
   const taken = shallowRef(false)
@@ -19,6 +19,7 @@ export function useReadingProgress(bookId: number) {
   let latest: Position | null = null
   let dirty = false
   let writing: Promise<void> | null = null
+  let writeGeneration = 0
   let disposed = false
   const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('library-reading-v1')
   const writable = computed(() => ready.value && !expired.value && !taken.value && !conflict.value && !storageError.value)
@@ -37,7 +38,7 @@ export function useReadingProgress(bookId: number) {
     try {
       local.value = await saveDraft(bookId, owner, snapshot)
       if (samePosition(latest, snapshot)) dirty = false
-      if (!expired.value) message.value = '已暂存本机 · 等待同步'
+      if (!expired.value) message.value = local.value.pendingError ?? '已暂存本机 · 等待同步'
     } catch (error) { storageFailure(error) }
   }
 
@@ -55,25 +56,30 @@ export function useReadingProgress(bookId: number) {
       let record: LocalProgress
       try { record = await prepareMutation(bookId, owner); local.value = record } catch (error) { storageFailure(error); return }
       const mutation = record.pending
-      if (!mutation) return
+      if (!mutation || record.pendingError) return
       syncing.value = true
       try {
         const result = await requestJSON<{ progress: Progress }>(`/api/v1/books/${bookId}/progress`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mutation), keepalive, signal: AbortSignal.timeout(5000),
         })
+        writeGeneration++
         local.value = await acknowledge(bookId, mutation, result.progress)
         if (!server.value || result.progress.revision >= server.value.revision) server.value = result.progress
         message.value = dirty || local.value.draft ? '已暂存本机 · 等待同步' : '进度已同步'
         if (!disposed) channel?.postMessage({ bookId, owner, type: 'saved', revision: result.progress.revision })
       } catch (error) {
         if (error instanceof APIError && ['progress_conflict', 'stale_sequence', 'mutation_reused'].includes(error.code)) {
+          writeGeneration++
           server.value = error.progress
-          conflict.value = { local: latest ?? record.draft ?? mutation, remote: error.progress }
+          conflict.value = { local: latest ?? record.draft ?? mutation, remote: error.progress, localUpdatedAt: record.draftUpdatedAt ?? null }
           ready.value = false
           message.value = '有另一处阅读进度，等待选择'
         } else if (error instanceof APIError && [400, 404, 409, 422].includes(error.status)) {
-          ready.value = false
-          message.value = `${error.message}；本机位置仍保留`
+          const detail = `${error.message}；本机位置仍保留，重新定位后可同步`
+          try {
+            local.value = await rejectMutation(bookId, owner, mutation, detail)
+            if (!expired.value) message.value = detail
+          } catch (storageError) { storageFailure(storageError) }
         } else if (!expired.value) {
           message.value = '尚未同步 · 本机位置已保留，可重试'
         }
@@ -82,18 +88,34 @@ export function useReadingProgress(bookId: number) {
     try { await writing } finally { writing = null }
   }
 
-  async function start(remote: Progress | null): Promise<Position | null> {
+  async function start(remote: Progress | null, options?: { explicitChapter?: number }): Promise<Position | null> {
     ready.value = false; server.value = remote
     try {
       local.value = await claim(bookId, owner)
       channel?.postMessage({ bookId, owner, type: 'claim' })
       // Retry a durable immutable request first: a lost ACK may already have
       // committed. Comparing only revisions would mislabel it as a conflict.
-      if (local.value.pending) await flush()
+      if (local.value.pending && !local.value.pendingError) await flush()
       const r = local.value
+      const remotePosition = server.value
+      const opensRemoteChapter = remotePosition && options?.explicitChapter === remotePosition.chapterIdx
+      const draftIsNewer = r.draftUpdatedAt != null && remotePosition?.updatedAt != null && r.draftUpdatedAt > remotePosition.updatedAt
+      const draftIsAhead = r.draft && remotePosition && (r.draft.chapterIdx > remotePosition.chapterIdx ||
+        (r.draft.chapterIdx === remotePosition.chapterIdx && r.draft.percent > remotePosition.percent))
       const position = r.draft ?? r.pending ?? (r.legacyPending || !remote ? r.legacy : null)
-      if (position && !conflict.value && ((r.legacyPending && remote) || ((r.draft || r.pending) && r.revision !== (server.value?.revision ?? 0)))) {
-        conflict.value = { local: position, remote: server.value }
+      if (position && !conflict.value && !r.pendingError && !draftIsNewer && remotePosition && samePosition(position, remotePosition)) {
+        local.value = await resolveLocal(bookId, owner, remotePosition.revision, null)
+        return remotePosition
+      }
+      if (!conflict.value && !r.legacyPending && !r.pending && r.draft && opensRemoteChapter &&
+          r.revision < remotePosition.revision && !draftIsNewer && !draftIsAhead) {
+        local.value = await resolveLocal(bookId, owner, remotePosition.revision, null)
+        return remotePosition
+      }
+      const needsExplicitChoice = opensRemoteChapter && r.draft && (draftIsAhead || draftIsNewer)
+      const diverged = (r.draft || r.pending) && r.revision !== (remotePosition?.revision ?? 0)
+      if (position && !conflict.value && (needsExplicitChoice || (r.legacyPending && remote) || diverged)) {
+        conflict.value = { local: position, remote: server.value, localUpdatedAt: r.draftUpdatedAt ?? null }
         message.value = '本机与服务端位置不同，等待选择'
       }
       if (!position && !conflict.value) {
@@ -106,9 +128,11 @@ export function useReadingProgress(bookId: number) {
   function restored(position: Position | null) {
     ready.value = !conflict.value && !taken.value && !expired.value
     latest = null
-    if (position && samePosition(position, server.value)) latest = position
+    if (position && samePosition(position, server.value) && !local.value?.pendingError) latest = position
     else if (position) capture(position)
-    if (ready.value && !storageError.value) message.value = local.value?.draft || local.value?.pending ? '已暂存本机 · 等待同步' : '进度已恢复'
+    if (ready.value && !storageError.value) {
+      message.value = local.value?.pendingError ?? (local.value?.draft || local.value?.pending ? '已暂存本机 · 等待同步' : '进度已恢复')
+    }
   }
 
   async function choose(which: 'local' | 'remote'): Promise<Position | null> {
@@ -128,13 +152,26 @@ export function useReadingProgress(bookId: number) {
   }
 
   async function revalidate() {
+    const generation = writeGeneration
     const { progress } = await requestJSON<{ progress: Progress | null }>(`/api/v1/books/${bookId}/progress`, { signal: AbortSignal.timeout(5000) })
-    if (progress && progress.revision !== (local.value?.revision ?? 0) && !taken.value) {
-      if (local.value?.pending) await flush()
-      if (progress.revision !== local.value?.revision) {
-        conflict.value = { local: latest ?? local.value?.draft ?? progress, remote: progress }; ready.value = false
-      }
+    if (!progress) return
+    const isCurrent = () => !disposed && !taken.value && generation === writeGeneration &&
+      progress.revision > (local.value?.revision ?? 0) && progress.revision >= (server.value?.revision ?? 0)
+    if (!isCurrent()) return
+    // 先等保存结果，重校验可能读到自己的写入，而确认响应还在途中。
+    if (writing || (local.value?.pending && !local.value.pendingError)) await flush()
+    if (!isCurrent()) return
+    server.value = progress
+    const localPos = (dirty ? latest : null) ?? local.value?.draft ?? local.value?.pending ?? latest
+    if (!localPos || samePosition(localPos, progress)) {
+      local.value = await updateLocal(bookId, r => {
+        if (r.owner !== owner) throw new OwnershipError()
+        r.revision = Math.max(r.revision, progress.revision)
+      })
+      return
     }
+    conflict.value = { local: localPos, remote: progress, localUpdatedAt: local.value?.draftUpdatedAt ?? null }
+    ready.value = false
   }
 
   function authLost() {

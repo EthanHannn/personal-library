@@ -8,7 +8,9 @@ export interface LocalProgress {
   seq: number
   revision: number
   draft: Position | null
+  draftUpdatedAt?: number | null
   pending: Mutation | null
+  pendingError?: string | null
   legacy: Position | null
   legacyPending: boolean
 }
@@ -69,15 +71,30 @@ function owned(r: LocalProgress, owner: string) {
 }
 
 export function saveDraft(bookId: number, owner: string, position: Position) {
-  return updateLocal(bookId, r => { owned(r, owner); r.draft = cleanPosition(position); r.legacy = null; r.legacyPending = false })
+  return updateLocal(bookId, r => {
+    owned(r, owner)
+    r.draft = cleanPosition(position)
+    r.draftUpdatedAt = Date.now()
+    r.legacy = null
+    r.legacyPending = false
+  })
 }
 
 export function prepareMutation(bookId: number, owner: string) {
   return updateLocal(bookId, r => {
     owned(r, owner)
-    if (!r.pending && r.draft?.anchor) {
+    // 只有新的可定位草稿才能替换被服务端拒绝的请求。
+    if (r.draft?.anchor && (!r.pending || (r.pendingError && !samePosition(r.draft, r.pending)))) {
       r.pending = { ...r.draft, deviceId: r.deviceId, clientSeq: ++r.seq, mutationId: crypto.randomUUID(), baseRevision: r.revision }
+      r.pendingError = null
     }
+  })
+}
+
+export function rejectMutation(bookId: number, owner: string, mutation: Mutation, message: string) {
+  return updateLocal(bookId, r => {
+    owned(r, owner)
+    if (r.pending?.mutationId === mutation.mutationId) r.pendingError = message
   })
 }
 
@@ -87,8 +104,12 @@ export function acknowledge(bookId: number, mutation: Mutation, progress: Progre
     // Only the acknowledged snapshot is removed. Scrolling during a request
     // leaves the newer draft intact for the following mutation.
     const { baseRevision: _base, deviceId: _device, clientSeq: _seq, mutationId: _id, ...position } = mutation
-    if (samePosition(r.draft, position)) r.draft = null
+    if (samePosition(r.draft, position)) {
+      r.draft = null
+      r.draftUpdatedAt = null
+    }
     r.pending = null
+    r.pendingError = null
     r.revision = progress.revision
   })
 }
@@ -96,7 +117,12 @@ export function acknowledge(bookId: number, mutation: Mutation, progress: Progre
 export function resolveLocal(bookId: number, owner: string, revision: number, position: Position | null) {
   return updateLocal(bookId, r => {
     owned(r, owner)
-    r.pending = null; r.draft = position ? cleanPosition(position) : null; r.revision = revision
-    r.legacy = null; r.legacyPending = false
+    r.pending = null
+    r.pendingError = null
+    r.draft = position ? cleanPosition(position) : null
+    r.draftUpdatedAt = position ? Date.now() : null
+    r.revision = revision
+    r.legacy = null
+    r.legacyPending = false
   })
 }

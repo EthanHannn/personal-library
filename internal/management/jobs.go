@@ -58,15 +58,16 @@ type Job struct {
 	UpdatedAt int64           `json:"updatedAt"`
 }
 type Manager struct {
-	DB          *storage.Database
-	Reader      *reader.Reader
-	Novels      string
-	Covers      *os.Root
-	Collected   *os.Root
-	Remote      *Remote
-	mutex       sync.Mutex
-	searchMutex sync.Mutex
-	uploads     chan struct{}
+	DB           *storage.Database
+	Reader       *reader.Reader
+	Novels       string
+	Covers       *os.Root
+	Collected    *os.Root
+	Remote       *Remote
+	mutex        sync.Mutex
+	searchMutex  sync.Mutex
+	stagingMutex sync.Mutex
+	uploads      chan struct{}
 }
 
 func Open(db *storage.Database, r *reader.Reader, novels, covers, collected string) (*Manager, error) {
@@ -375,6 +376,8 @@ type CleanupReport struct {
 }
 
 func (m *Manager) CleanupStaging(ctx context.Context) (CleanupReport, error) {
+	m.stagingMutex.Lock()
+	defer m.stagingMutex.Unlock()
 	var report CleanupReport
 	referenced := map[string]bool{}
 	fileRows, err := m.DB.Read.QueryContext(ctx, `SELECT path FROM files WHERE path LIKE '\_collected/%' ESCAPE '\'`)

@@ -7,6 +7,7 @@ import CatalogFilters from './CatalogFilters.vue'
 import CatalogPagination from './CatalogPagination.vue'
 import CategoryDirectory from './CategoryDirectory.vue'
 import RequestStatus from '../RequestStatus.vue'
+import AppIcon from '../ui/AppIcon.vue'
 
 const props = withDefaults(defineProps<{ kind?: CatalogScope['kind']; name?: string }>(), { kind: 'library', name: '' })
 const scope = computed(() => ({ kind: props.kind, name: props.name }))
@@ -19,9 +20,9 @@ const description = computed(() => props.kind === 'author' ? '这位作者在书
 </script>
 
 <template>
-  <header class="page-heading">
-    <div><RouterLink v-if="kind !== 'library'" class="back-link" to="/library">← 书库</RouterLink><h1>{{ title }}</h1><p v-if="kind !== 'library'" class="muted">{{ description }}</p></div>
-    <RouterLink v-if="kind === 'library'" class="text-button" to="/search">在线找书 →</RouterLink>
+  <header class="page-heading" :class="{ 'catalog-root-heading': kind === 'library' }">
+    <div><RouterLink v-if="kind !== 'library'" class="back-link" to="/library"><AppIcon name="chevron-left" /><span>书库</span></RouterLink><h1>{{ title }}</h1><p v-if="kind !== 'library'" class="muted">{{ description }}</p></div>
+    <RouterLink v-if="kind === 'library'" class="text-button" to="/search"><span>在线找书</span><AppIcon name="chevron-right" /></RouterLink>
   </header>
   <CatalogFilters :filters="filters" :categories="categoryData?.categories ?? []" @apply="apply" @reset="reset" />
   <CategoryDirectory v-if="categoryData" :categories="categoryData.categories" />

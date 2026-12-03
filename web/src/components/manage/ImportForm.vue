@@ -7,7 +7,15 @@ import AppIcon from '../ui/AppIcon.vue'
 
 const props = defineProps<{ bookId?: number; initialTitle?: string; initialAuthor?: string; initialPath?: string; metadata?: Metadata }>()
 const emit = defineEmits<{ created: [job: Job] }>()
-const form = ref({ title: props.initialTitle ?? '', author: props.initialAuthor ?? '', tag1: '', tag2: '', intro: '', ...props.metadata, path: props.initialPath ?? '', encoding: 'utf-8' })
+const form = ref({
+  title: props.metadata?.title ?? props.initialTitle ?? '',
+  author: props.metadata?.author ?? props.initialAuthor ?? '',
+  tag1: props.metadata?.tag1 ?? '',
+  tag2: props.metadata?.tag2 ?? '',
+  intro: props.metadata?.intro ?? '',
+  path: props.initialPath ?? '',
+  encoding: 'utf-8',
+})
 const mode = shallowRef(props.initialPath ? 'path' : 'upload')
 const txt = shallowRef<File | null>(null)
 const cover = shallowRef<File | null>(null)
@@ -105,17 +113,18 @@ function formatSize(bytes: number): string {
 
 async function submit() {
   validation.value = ''
+  const { title, author, tag1, tag2, intro, encoding, path } = form.value
+  const metadata = { title, author, tag1, tag2, intro, encoding, bookId: props.bookId ?? 0 }
   let job: Job | null
   if (mode.value === 'upload') {
     if (!txt.value || !/\.txt$/i.test(txt.value.name) || txt.value.size < 1 || txt.value.size > 512 * 1024 * 1024) { validation.value = '请选择 1 字节至 512 MiB 的 TXT 文件。'; return }
     if (cover.value && (cover.value.size < 1 || cover.value.size > 6 * 1024 * 1024)) { validation.value = '封面图片不能超过 6 MiB。'; return }
-    const { path: _path, ...metadata } = form.value
     const body = new FormData()
-    body.append('metadata', JSON.stringify({ ...metadata, bookId: props.bookId ?? 0 }))
+    body.append('metadata', JSON.stringify(metadata))
     body.append('txt', txt.value)
     if (cover.value) body.append('cover', cover.value)
     job = await run<Job>('/api/v1/manage/uploads', 'POST', body)
-  } else job = await run<Job>('/api/v1/manage/jobs', 'POST', { kind: 'import', input: { ...form.value, bookId: props.bookId ?? 0 } })
+  } else job = await run<Job>('/api/v1/manage/jobs', 'POST', { kind: 'import', input: { ...metadata, path } })
   if (job) emit('created', job)
 }
 </script>

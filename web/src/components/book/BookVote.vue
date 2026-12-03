@@ -54,10 +54,7 @@ function login() { window.location.reload() }
 <template>
   <section class="book-vote" aria-labelledby="my-vote-title">
     <div class="vote-heading">
-      <div>
-        <h2 id="my-vote-title">我的评价</h2>
-        <p class="vote-hint muted">给这本书留一个个人评价，随时可以修改或取消。</p>
-      </div>
+      <h2 id="my-vote-title">我的评价</h2>
       <div class="vote-status-actions">
         <span class="badge" :class="selectedLabel ? 'badge-accent' : 'badge-muted'">{{ selectedLabel ? `已选${selectedLabel}` : '尚未评价' }}</span>
         <button v-if="summary.myVote" type="button" class="text-button vote-clear" :disabled="pending" @click="clearVote">取消评价</button>
@@ -96,7 +93,7 @@ function login() { window.location.reload() }
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
   box-shadow: var(--shadow-card);
 }
-.vote-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+.vote-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
 .vote-heading h2 { margin: 0; color: var(--ink); font: 600 18px/1.45 var(--display); }
 .vote-status-actions { display: flex; align-items: center; gap: 10px; }
 .vote-clear { min-height: 36px; font-size: 13px; color: var(--muted); }

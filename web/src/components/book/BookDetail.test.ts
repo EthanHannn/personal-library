@@ -5,6 +5,27 @@ import type { BookState, VoteType } from '../../api'
 import { deferred, response, voting } from '../../test/fixtures'
 import BookDetail from './BookDetail.vue'
 
+it('keeps a cleared vote when an older foreground refresh arrives', async () => {
+  const old = deferred<Response>()
+  let reads = 0
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (options?.method === 'DELETE') return response(voting())
+    if (path === '/api/v1/books/42' && ++reads > 1) return old.promise
+    return response(detail('XIANCAO'))
+  }))
+  const { wrapper } = await render()
+  try {
+    window.dispatchEvent(new Event('library:foreground-refresh'))
+    expect(reads).toBe(2)
+    await wrapper.get('button.vote-clear').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('尚未评价'))
+    old.resolve(response(detail('XIANCAO')))
+    await flushPromises()
+    expect(wrapper.text()).toContain('尚未评价')
+    expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
 it('keeps a current cover collapsed and only refreshes it on an explicit request', async () => {
   const state = detail()
   state.book.coverUrl = '/api/v1/books/42/cover'

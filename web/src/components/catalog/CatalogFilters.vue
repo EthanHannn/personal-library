@@ -90,7 +90,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="search-bar">
         <AppIcon name="search" />
         <label class="sr-only" for="catalog-search">书名 / 作者</label>
-        <input id="catalog-search" ref="searchInput" v-model="draft.search" type="search" maxlength="100" placeholder="搜索书名或作者（按 / 快速定位）…" />
+        <input id="catalog-search" ref="searchInput" v-model="draft.search" type="search" maxlength="100" placeholder="搜索书名或作者…" />
         <button class="text-button" type="submit">搜索</button>
       </div>
       <div class="filter-toolbar">
@@ -211,11 +211,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .content-check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .submit-actions { display: flex; gap: 16px; align-items: center; }
 @media (max-width: 860px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .search-bar { min-height: 44px; padding: 0 12px; }
+  .search-bar input[type=search] { height: 42px; font-size: 15px; }
+  .filter-toolbar { gap: 8px; margin-top: 10px; }
+  .presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .presets::-webkit-scrollbar { display: none; }
+  .presets button { min-height: 34px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+  .quick-sort select { min-height: 34px; padding: 4px 8px; font-size: 12.5px; }
+  .filters-toggle { min-height: 34px; padding: 4px 6px; font-size: 12.5px; }
+}
 @media (max-width: 480px) {
   .advanced-filters { padding: 16px; }
   .filter-grid { gap: 14px 10px; }
   .score-range { grid-column: span 2; }
-  .presets button { padding-inline: 10px; }
   .toolbar-right { width: 100%; justify-content: space-between; }
   .submit-actions { width: 100%; justify-content: space-between; }
   .advanced-filters input[type=number], .advanced-filters select { font-size: 16px; }

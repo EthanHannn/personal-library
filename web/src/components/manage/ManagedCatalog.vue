@@ -63,7 +63,7 @@ async function cover(book: ManagedBook) { const job = await action.run<Job>(`/ap
     <p v-if="!data.books.length" class="muted">没有符合条件的书目。</p>
     <nav class="manage-actions" aria-label="管理书目翻页">
       <button v-if="after" class="button secondary" @click="after = 0">第一页</button>
-      <button v-if="data.next" class="button" @click="after = data.next">下一页 →</button>
+      <button v-if="data.next" class="button" @click="after = data.next">下一页</button>
     </nav>
   </template>
   <p v-if="action.error.value" class="form-feedback" role="alert">{{ action.error.value.message }}</p>

@@ -7,8 +7,9 @@ import FeaturedCarousel from './FeaturedCarousel.vue'
 import ContinueReading from './ContinueReading.vue'
 import HomeRecommendations from './HomeRecommendations.vue'
 import CategoryShowcase from './CategoryShowcase.vue'
+import AppIcon from '../ui/AppIcon.vue'
 
-const { data, pending, error, reload } = useRequest<HomeData>('/api/v1/home')
+const { data, pending, error, reload } = useRequest<HomeData>('/api/v1/home', { refreshOnFocus: true })
 </script>
 
 <template>
@@ -19,11 +20,8 @@ const { data, pending, error, reload } = useRequest<HomeData>('/api/v1/home')
     <HomeRecommendations :books="data.recommended ?? []" />
     <section class="home-section" aria-labelledby="high-rated-title">
       <div class="section-heading">
-        <div>
-          <h2 id="high-rated-title">高分精选</h2>
-          <p class="muted">口碑与评价基数兼顾的高分可读作品。</p>
-        </div>
-        <RouterLink to="/library?sortBy=score&amp;minScore=7.5&amp;minPopularity=10&amp;onlyContent=1">浏览高分作品 →</RouterLink>
+        <h2 id="high-rated-title">高分精选</h2>
+        <RouterLink to="/library?sortBy=score&amp;minScore=7.5&amp;minPopularity=10&amp;onlyContent=1"><span>更多</span><AppIcon name="chevron-right" /></RouterLink>
       </div>
       <BookList v-if="data.highRated.length" :books="data.highRated" heading-tag="h3" />
       <p v-else class="home-empty muted">还没有高分且有正文的作品，可到书库浏览<RouterLink to="/library">全部馆藏</RouterLink>。</p>

@@ -1,0 +1,46 @@
+{
+  "format": "personal-library/source-pack@1",
+  "sources": [
+    {
+      "config": {
+        "name": "8T书屋",
+        "group": "男频",
+        "kind": "html",
+        "baseUrl": "https://www.8tsw.com/",
+        "allowedHosts": ["www.8tsw.com"],
+        "charset": "gb18030",
+        "intervalMs": 5000,
+        "book": {
+          "title": {"selector": "meta[property=\"og:novel:book_name\"]", "attr": "content"},
+          "author": {"selector": "meta[property=\"og:novel:author\"]", "attr": "content"},
+          "intro": {"selector": "meta[property=\"og:description\"]", "attr": "content"},
+          "category": {"selector": "meta[property=\"og:novel:category\"]", "attr": "content"},
+          "status": {"selector": "meta[property=\"og:novel:status\"]", "attr": "content"},
+          "cover": {"selector": "meta[property=\"og:image\"]", "attr": "content"}
+        },
+        "toc": {
+          "items": "#list dl > dt:nth-of-type(2) ~ dd > a",
+          "title": {"selector": "."},
+          "link": {"selector": ".", "attr": "href"}
+        },
+        "chapter": {
+          "title": {"selector": ".bookname h1"},
+          "content": {"selector": "#content"},
+          "remove": ["script", "p.ad"]
+        }
+      },
+      "sample": {
+        "url": "https://www.8tsw.com/0_1/",
+        "title": "大主宰",
+        "author": "天蚕土豆"
+      },
+      "provenance": {
+        "repository": "https://github.com/XIU2/Yuedu",
+        "revision": "manual-20261130",
+        "path": "8tsw.com",
+        "license": "custom",
+        "notes": "2026-11-30 从阿里云生产环境实测编写声明式 CSS 规则（1,567 章 / 首章 4,374 字）；因站点 Jieqi 搜索有 30 秒频控，正式配置仅启用稳定作品链接采集。"
+      }
+    }
+  ]
+}

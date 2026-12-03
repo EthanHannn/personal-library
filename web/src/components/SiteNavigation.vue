@@ -39,7 +39,7 @@ function active(path: string) {
   .app-navigation {
     position: fixed; z-index: 20; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
     padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-    border-top: 1px solid var(--line); background: rgba(255, 255, 255, .94); backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line); background: var(--header-bg); backdrop-filter: blur(12px);
   }
   .app-navigation a { min-width: 0; min-height: 54px; flex-direction: column; justify-content: center; gap: 2px; padding: 0; font-size: 11px; border-radius: 0; }
   .app-navigation a:hover, .app-navigation a[aria-current=page] { background: transparent; }

@@ -4,8 +4,8 @@ import type { Position } from '../../api'
 import { positionAt } from '../../reader/text'
 import type { Paragraph } from '../../reader/text'
 
-const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; loading: boolean; previous?: number | null; next?: number | null; blocked?: boolean }>()
-const emit = defineEmits<{ position: [position: Position]; more: []; visible: [index: number]; navigate: [chapter: number]; 'toggle-chrome': [] }>()
+const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; startsMidChapter?: boolean; loading: boolean; previous?: number | null; next?: number | null; blocked?: boolean }>()
+const emit = defineEmits<{ position: [position: Position]; more: []; visible: [index: number]; navigate: [chapter: number]; 'restart-chapter': []; 'toggle-chrome': [] }>()
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
 const restoring = shallowRef(false)
 const paperFontSize = computed(() => props.variant === 'work' ? Math.min(18, Math.max(14, Math.round(props.fontSize * 0.82))) : props.fontSize)
@@ -134,6 +134,10 @@ onBeforeUnmount(() => clearTimeout(timer))
         <p class="work-doc-meta">{{ documentMeta }}</p>
       </div>
       <header class="reader-chapter-heading" :class="{ 'work-section-heading': variant === 'work' }"><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ heading ?? title }}</h1></header>
+      <div v-if="startsMidChapter" class="reader-block-start">
+        <span class="reader-muted">已定位到本章后段内容</span>
+        <button type="button" class="reader-button" :disabled="loading || blocked" @click="emit('restart-chapter')">从本章开头阅读</button>
+      </div>
       <p v-for="{ paragraph, index } in bodyParagraphs" :key="paragraph.id" :data-paragraph="paragraph.id" class="reader-paragraph" :class="{ speaking: highlight === index }">
         <span v-for="(token, tokenIndex) in paragraph.tokens" :key="tokenIndex" :class="`token-${token.kind}`">{{ token.text }}</span>
       </p>
@@ -156,6 +160,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 .reader-paper { max-width: 820px; min-height: 100%; margin: auto; padding: 48px 54px 80px; background: var(--reader-paper); font-family: var(--serif); line-height: 2; }
 .reader-chapter-heading { border-bottom: 1px solid var(--reader-border); padding-bottom: 20px; margin-bottom: 32px; }
 .reader-chapter-title { color: var(--reader-title); font-size: 1.5em; }
+.reader-block-start { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: -12px 0 24px; padding: 10px 14px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-soft); font: 13px var(--sans); }
+.reader-block-start .reader-button { min-height: 36px; padding: 6px 12px; font-size: 13px; }
 .reader-paragraph { margin: 0 0 1em; white-space: pre-wrap; overflow-wrap: anywhere; scroll-margin-top: 24px; }
 .reader-paragraph.speaking, .reader-chapter-title.speaking { background: var(--reader-soft); outline: 2px solid var(--reader-border); border-radius: 3px; }
 .reader-paper ::selection { color: var(--reader-paper); background: var(--reader-accent); }

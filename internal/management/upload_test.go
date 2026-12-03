@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"mime/multipart"
@@ -160,6 +161,132 @@ func TestUploadRejectsChangedAssetsBeforePublication(t *testing.T) {
 			m.DB.Read.QueryRow(`SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM cover_assets)`).Scan(&count)
 			if count != 0 {
 				t.Fatal("changed assets published", count)
+			}
+		})
+	}
+}
+
+func TestStructuredUploadFailsWhenPreviewCannotStoreChapters(t *testing.T) {
+	m, _ := fixture(t)
+	ctx := context.Background()
+	txt := []byte("第一章\n正文\n")
+	metadata := UploadMetadata{
+		Metadata: Metadata{Title: "结构化导入"}, Encoding: "utf-8", TextSHA256: hashBytes(txt),
+		Chapters: []Chapter{{Index: 1, Title: "第一章", End: int64(len(txt))}},
+	}
+	j, err := m.Upload(ctx, uploadParts(t, metadata, txt, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DB.Write.Exec(`CREATE TRIGGER fail_job_chapters BEFORE INSERT ON job_chapters BEGIN SELECT RAISE(ABORT, '章节暂存写入失败'); END`); err != nil {
+		t.Fatal(err)
+	}
+	m.RunOne(ctx)
+	failed := state(t, m, j.ID, "failed")
+	if !strings.Contains(failed.Message, "章节暂存写入失败") {
+		t.Fatal(failed.Message)
+	}
+	if err := m.Action(ctx, j.ID, "confirm"); err != ErrConflict {
+		t.Fatalf("confirm accepted a failed preview: %v", err)
+	}
+	var count int
+	if err := m.DB.Read.QueryRow(`SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM job_chapters)`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("failed preview left %d rows: %v", count, err)
+	}
+}
+
+func TestStructuredUploadConfirmRollsBackWhenChapterCountChanges(t *testing.T) {
+	for _, keep := range []int{0, 1} {
+		t.Run(fmt.Sprintf("remaining=%d", keep), func(t *testing.T) {
+			m, _ := fixture(t)
+			ctx := context.Background()
+			txt := []byte("甲\n乙\n")
+			split := int64(len("甲\n"))
+			metadata := UploadMetadata{
+				Metadata: Metadata{Title: "结构化导入"}, Encoding: "utf-8", TextSHA256: hashBytes(txt),
+				Chapters: []Chapter{{Index: 1, Title: "甲", End: split}, {Index: 2, Title: "乙", Start: split, End: int64(len(txt))}},
+			}
+			j, err := m.Upload(ctx, uploadParts(t, metadata, txt, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.RunOne(ctx)
+			state(t, m, j.ID, "review")
+			if _, err := m.DB.Write.Exec(`DELETE FROM job_chapters WHERE job_id=? AND idx>?`, j.ID, keep); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Action(ctx, j.ID, "confirm"); err != nil {
+				t.Fatal(err)
+			}
+			m.RunOne(ctx)
+			if failed := state(t, m, j.ID, "failed"); failed.Message != ErrConflict.Error() {
+				t.Fatal(failed.Message)
+			}
+			var count int
+			if err := m.DB.Read.QueryRow(`SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM files)+(SELECT count(*) FROM book_contents)+(SELECT count(*) FROM chapters)`).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("partial publication left %d rows: %v", count, err)
+			}
+		})
+	}
+}
+
+func TestUploadAfterTerminalJobRestagesAssetsAndQueuesNewJob(t *testing.T) {
+	for _, terminal := range []string{"cancelled", "failed"} {
+		t.Run(terminal, func(t *testing.T) {
+			m, _ := fixture(t)
+			ctx := context.Background()
+			txt, cover := []byte("第一章\n正文\n"), uploadImage(t)
+			metadata := UploadMetadata{
+				Metadata: Metadata{Title: "重传书"}, Encoding: "utf-8", TextSHA256: hashBytes(txt),
+				Chapters: []Chapter{{Index: 1, Title: "第一章", End: int64(len(txt))}},
+			}
+			upload := func() Job {
+				t.Helper()
+				j, err := m.Upload(ctx, uploadParts(t, metadata, txt, cover))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return j
+			}
+			old := upload()
+			name := strings.TrimPrefix(old.Input.Path, "_collected/")
+			before, err := m.Reader.Inspect(old.Input.Path, "utf-8")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if terminal == "cancelled" {
+				if err := m.Action(ctx, old.ID, "cancel"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := m.Collected.WriteFile(old.Input.Upload.IndexPath, []byte("坏索引"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				m.RunOne(ctx)
+				state(t, m, old.ID, "failed")
+				report, err := m.CleanupStaging(ctx)
+				if err != nil || report.RemovedFiles != 2 {
+					t.Fatalf("cleanup: %+v, %v", report, err)
+				}
+				if err := m.Covers.Remove(old.Input.Upload.Cover.Path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			retry := upload()
+			if retry.ID == old.ID || retry.Status != "queued" || retry.Input.Path != old.Input.Path {
+				t.Fatalf("old %s; retry %+v", old.ID, retry)
+			}
+			state(t, m, old.ID, terminal)
+			if actual, err := m.Collected.ReadFile(name); err != nil || !bytes.Equal(actual, txt) {
+				t.Fatalf("restaged TXT: %q, %v", actual, err)
+			}
+			if terminal == "cancelled" {
+				if after, err := m.Reader.Inspect(retry.Input.Path, "utf-8"); err != nil || after != before {
+					t.Fatalf("intact TXT was rewritten: %+v, %v", after, err)
+				}
+			}
+			if p, err := m.previewImport(ctx, retry); err != nil || p.ChapterCount != 1 || p.Cover == nil {
+				t.Fatalf("restaged preview: %+v, %v", p, err)
 			}
 		})
 	}

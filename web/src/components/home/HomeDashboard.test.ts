@@ -30,10 +30,10 @@ it('renders the 5-section home flow with banner dots, reading progress, recommen
   await router.push('/'); await router.isReady()
   const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
   try {
-    await vi.waitFor(() => expect(wrapper.text()).toContain('接着上次读'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('阅读记录'))
     expect(wrapper.findAll('.continue-card')).toHaveLength(2)
     expect(wrapper.get('.continue-card').attributes('href')).toBe('/read/42')
-    expect(wrapper.text()).toContain('第 7 章 · 章内 40%')
+    expect(wrapper.text()).toContain('第 7 章 · 已读 71%')
 
     // Banner interactions: step next and click dot indicator
     expect(wrapper.get('.featured').text()).toContain('320 人评')
@@ -70,5 +70,27 @@ it('keeps navigation and cold-start hints useful when no book is eligible', asyn
     expect(wrapper.find('a[href="/library"]').exists()).toBe(true)
     expect(wrapper.find('a[href^="/read/"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('第一本')
+  } finally { wrapper.unmount() }
+})
+
+it('silently refreshes home reading progress on foreground-refresh event without clearing content', async () => {
+  const updatedHome: HomeData = {
+    ...home,
+    reading: [
+      { book, inShelf: true, addedAt: 200, progress: { chapterIdx: 9, percent: .85, updatedAt: Date.now() } },
+    ],
+  }
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(response(home))
+    .mockResolvedValueOnce(response(updatedHome))
+  vi.stubGlobal('fetch', fetch)
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: HomeDashboard }, { path: '/:pathMatch(.*)*', component: { template: '<p>其他页面</p>' } }] })
+  await router.push('/'); await router.isReady()
+  const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
+  try {
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 7 章 · 已读 71%'))
+    window.dispatchEvent(new Event('library:foreground-refresh'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('第 9 章 · 已读 98%'))
+    expect(fetch).toHaveBeenCalledTimes(2)
   } finally { wrapper.unmount() }
 })

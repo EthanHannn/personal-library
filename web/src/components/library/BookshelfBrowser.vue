@@ -10,7 +10,7 @@ import AppIcon from '../ui/AppIcon.vue'
 const route = useRoute()
 const view = computed(() => route.query.view === 'reading' ? 'reading' : 'shelf')
 const cursor = computed(() => typeof route.query.cursor === 'string' ? route.query.cursor : '')
-const { data, pending, error, reload } = useRequest<CollectionPage>(() => `/api/v1/${view.value}?limit=24&cursor=${encodeURIComponent(cursor.value)}`)
+const { data, pending, error, reload, cancelSilent } = useRequest<CollectionPage>(() => `/api/v1/${view.value}?limit=24&cursor=${encodeURIComponent(cursor.value)}`, { refreshOnFocus: true })
 const notice = shallowRef('')
 const filterText = shallowRef('')
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
@@ -27,6 +27,7 @@ async function changed(bookId: number, inShelf: boolean) {
   const page = data.value
   const old = page?.entries.find(entry => entry.book.id === bookId)
   if (!page || !old) return
+  cancelSilent()
   const delta = Number(inShelf) - Number(old.inShelf)
   data.value = { ...page, counts: { ...page.counts, shelf: page.counts.shelf + delta }, entries: view.value === 'shelf' && !inShelf
     ? page.entries.filter(entry => entry.book.id !== bookId)
@@ -39,7 +40,7 @@ async function changed(bookId: number, inShelf: boolean) {
 <template>
   <header class="shelf-heading">
     <h1 ref="heading" tabindex="-1">书架</h1>
-    <RouterLink class="text-button" to="/search">在线找书 →</RouterLink>
+    <RouterLink class="text-button" to="/search"><span>在线找书</span><AppIcon name="chevron-right" /></RouterLink>
   </header>
   <div class="shelf-controls">
     <nav class="section-tabs shelf-tabs" aria-label="书架内容">
@@ -65,7 +66,7 @@ async function changed(bookId: number, inShelf: boolean) {
     </div>
     <nav class="collection-pagination" aria-label="书架翻页">
       <RouterLink v-if="cursor" class="button secondary" :to="{ path: '/bookshelf', query: { view } }">返回第一页</RouterLink>
-      <RouterLink v-if="data.nextCursor" class="button" :to="{ path: '/bookshelf', query: { view, cursor: data.nextCursor } }">下一页 →</RouterLink>
+      <RouterLink v-if="data.nextCursor" class="button" :to="{ path: '/bookshelf', query: { view, cursor: data.nextCursor } }"><span>下一页</span><AppIcon name="chevron-right" /></RouterLink>
     </nav>
   </template>
   <RouterLink v-if="error?.code === 'invalid_cursor'" class="button secondary" :to="{ path: '/bookshelf', query: { view } }">返回第一页</RouterLink>

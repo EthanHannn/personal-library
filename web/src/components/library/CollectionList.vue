@@ -23,10 +23,10 @@ defineEmits<{ change: [bookId: number, inShelf: boolean] }>()
 </template>
 
 <style scoped>
-.collection-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.collection-actions { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
-.collection-actions .button, .collection-actions :deep(.shelf-button) { padding-inline: 12px; white-space: nowrap; }
-.no-content { font-size: 13px; min-height: 44px; display: flex; align-items: center; }
-@media (max-width: 1000px) { .collection-list { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 360px) { .collection-actions { gap: 6px; }.collection-actions .button, .collection-actions :deep(.shelf-button) { padding-inline: 9px; font-size: 13px; } }
+.collection-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.collection-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.collection-actions .button, .collection-actions :deep(.shelf-button) { min-height: 36px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.no-content { font-size: 12.5px; min-height: 36px; display: flex; align-items: center; }
+@media (max-width: 1000px) { .collection-list { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+@media (max-width: 360px) { .collection-actions { gap: 6px; }.collection-actions .button, .collection-actions :deep(.shelf-button) { padding-inline: 9px; font-size: 12.5px; } }
 </style>

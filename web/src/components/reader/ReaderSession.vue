@@ -57,6 +57,10 @@ const wordCount = computed(() => paragraphs.value.reduce((total, paragraph) => t
 const workPages = computed(() => Math.max(1, Math.ceil(wordCount.value / 850)))
 const workPage = computed(() => Math.min(workPages.value, Math.max(1, Math.ceil(((visibleIndex.value + 1) / Math.max(1, paragraphs.value.length)) * workPages.value))))
 const workHint = shallowRef(false)
+const startsMidChapter = computed(() => {
+  const first = loader.blocks.value[0]
+  return !!first && first.blockStart > first.chapterStart
+})
 const panelTitle = computed(() => ({ directory: '章节目录', settings: '阅读设置', tts: '语音朗读' })[panel.value ?? 'directory'])
 let generation = 0
 let startup: Promise<Position | null> | null = null
@@ -106,7 +110,7 @@ async function open() {
   let state = await loader.load(selected, null, first)
   if (!state || ownGeneration !== generation || disposed) return
   checkingSession.value = false
-  if (!startup) startup = progress.start(state.progress)
+  if (!startup) startup = progress.start(state.progress, { explicitChapter: selected })
   const saved = await startup
   if (ownGeneration !== generation || disposed) return
   recovery.value = state.recoveryRequired
@@ -151,6 +155,14 @@ async function restart() {
   const index = loader.state.value?.content?.chapter.idx ?? 1
   const state = await loader.load(index)
   if (state) { await progress.restartConfirmed(); recovery.value = false; if (await restore(null)) started = true }
+}
+
+async function restartChapter() {
+  if (blocked.value || loader.loading.value) return
+  const loaded = await loader.load(chapter.value, null, true)
+  if (!loaded || disposed) return
+  tts.stop()
+  await restore(null)
 }
 
 async function more(fromSpeech = false) {
@@ -240,7 +252,7 @@ onBeforeUnmount(() => {
     <WorkModeHeader v-if="workMode" :file-name="workDoc.fileName" :chapter="chapter" :chapter-count="loader.state.value?.book.chapterCount ?? 0" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @navigate="navigate" @panel="panel = $event" @exit="toggleWorkMode(false)" />
     <ReaderToolbar v-else-if="!chromeHidden" :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false" :blocked="blocked" :speaking="tts.status.value === 'playing'" :shelf-pending="shelfPending" @navigate="navigate" @panel="panel = $event" @toggle-work="toggleWorkMode(true)" @toggle-shelf="toggleShelf" />
     <ReaderNotice :book-id="bookId" :expired="progress.expired.value" :taken="progress.taken.value" :storage-unavailable="progress.storageError.value" :conflict="progress.conflict.value" :recovery="recovery" :error="loader.error.value" @choose="choose" @restart="restart" @retry="open" />
-    <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :heading="workMode ? workHeading : undefined" :document-title="workDoc.title" :document-meta="workDoc.meta" :variant="workMode ? 'work' : 'reader'" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :loading="loader.loading.value" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @position="progress.capture" @visible="visibleIndex = $event" @more="more" @navigate="navigate" @toggle-chrome="chromeHidden = !chromeHidden" />
+    <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :heading="workMode ? workHeading : undefined" :document-title="workDoc.title" :document-meta="workDoc.meta" :variant="workMode ? 'work' : 'reader'" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :starts-mid-chapter="startsMidChapter" :loading="loader.loading.value" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @position="progress.capture" @visible="visibleIndex = $event" @more="more" @navigate="navigate" @restart-chapter="restartChapter" @toggle-chrome="chromeHidden = !chromeHidden" />
     <div v-else class="reader-empty" role="status">{{ loader.loading.value ? '正在翻开书页…' : '请选择章节或恢复阅读位置' }}</div>
     <WorkModeStatusBar v-if="workMode" :page="workPage" :pages="workPages" :words="wordCount" />
     <Transition name="work-hint">

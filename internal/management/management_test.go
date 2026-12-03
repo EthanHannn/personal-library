@@ -269,6 +269,81 @@ func TestQidianResumesPublicChaptersAndMarksPartial(t *testing.T) {
 	}
 }
 
+func TestOnlineBackfillChecksIdentityAndPreservesMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name, stage, title, author, mismatch string
+	}{
+		{"preview rejects different title", "preview", "甲书", "来源作者", "书名"},
+		{"preview rejects different author", "preview", "乙书", "另一作者", "作者"},
+		{"confirm rejects changed title", "confirm", "甲书", "来源作者", "书名"},
+		{"confirm rejects changed author", "confirm", "乙书", "另一作者", "作者"},
+		{"preserves existing metadata and fills empty fields", "", " 乙书 ", " 来源作者 ", ""},
+		{"keeps an empty original author", "", "乙书", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := fixture(t)
+			ctx := context.Background()
+			title, author := tc.title, tc.author
+			if tc.stage == "confirm" {
+				title, author = "乙书", "来源作者"
+			}
+			if _, err := m.DB.Write.Exec(`INSERT INTO books VALUES(42,?,?,'原分类',' ','','原简介','APPROVED',NULL,NULL,NULL,0,0,0,0,10)`, title, author); err != nil {
+				t.Fatal(err)
+			}
+			m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/book/123/":
+					return response(200, page(map[string]any{"bookInfo": map[string]any{
+						"bookId": 123, "bookName": "乙书", "authorName": "来源作者", "chanName": "来源分类", "subCateName": "来源子类", "desc": "<p>来源简介</p>",
+					}})), nil
+				case "/book/123/catalog/":
+					return response(200, []byte(`<script id="vite-plugin-ssr_pageContext">{"pageContext":{"pageProps":{"pageData":{"bookId":123,"chapterTotalCnt":1,"vs":[{"vS":0,"cs":[{"id":10,"cN":"开始"}]}]}}}}</script>`)), nil
+				case "/chapter/123/10/":
+					return response(200, page(map[string]any{"bookInfo": map[string]any{"bookId": 123}, "chapterInfo": map[string]any{
+						"chapterId": 10, "vipStatus": 0, "price": 0, "content": "<p>测试正文</p>",
+					}})), nil
+				default:
+					t.Fatal("unexpected remote request", r.URL)
+					return nil, nil
+				}
+			})
+			j := enqueue(t, m, "collect", Input{BookID: 42, URL: "https://www.qidian.com/book/123/", MaxChapters: 1})
+			m.RunOne(ctx)
+			if tc.stage != "preview" {
+				state(t, m, j.ID, "review")
+				if tc.stage == "confirm" {
+					// 保留书目版本，单独验证确认事务会重新核对身份。
+					if _, err := m.DB.Write.Exec(`UPDATE books SET title=?,author=? WHERE id=42`, tc.title, tc.author); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := m.Action(ctx, j.ID, "confirm"); err != nil {
+					t.Fatal(err)
+				}
+				m.RunOne(ctx)
+			}
+			var actual Metadata
+			var has, chapters int
+			if err := m.DB.Read.QueryRow(`SELECT title,author,tag1,tag2,intro,has_content,(SELECT count(*) FROM chapters WHERE book_id=42) FROM books WHERE id=42`).
+				Scan(&actual.Title, &actual.Author, &actual.Tag1, &actual.Tag2, &actual.Intro, &has, &chapters); err != nil {
+				t.Fatal(err)
+			}
+			if tc.mismatch != "" {
+				failed := state(t, m, j.ID, "failed")
+				if !strings.Contains(failed.Message, tc.mismatch+"与目标书目不符") || has != 0 || chapters != 0 {
+					t.Fatalf("mismatched backfill: %q, has=%d, chapters=%d", failed.Message, has, chapters)
+				}
+				return
+			}
+			state(t, m, j.ID, "completed")
+			want := Metadata{Title: tc.title, Author: tc.author, Tag1: "原分类", Tag2: "来源子类", Intro: "原简介"}
+			if actual != want || has != 1 || chapters != 1 {
+				t.Fatalf("metadata %+v, want %+v; has=%d, chapters=%d", actual, want, has, chapters)
+			}
+		})
+	}
+}
+
 func TestRealCoverMatchingValidationAndPreservation(t *testing.T) {
 	m, _ := fixture(t)
 	ctx := context.Background()

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { Job } from '../../manage'
 import CollectForm from '../manage/CollectForm.vue'
 import JobDetail from '../manage/JobDetail.vue'
+import AppIcon from '../ui/AppIcon.vue'
 import '../../manage.css'
 
 const route = useRoute(), router = useRouter()
@@ -23,12 +24,12 @@ function created(value: Job) {
 
 <template>
   <header class="page-heading search-heading">
-    <div><h1>在线找书</h1><p class="muted">在书源中搜索，找到后收进自己的书房。</p></div>
+    <h1>在线找书</h1>
     <RouterLink class="text-button" to="/manage?tab=sources">管理书源</RouterLink>
   </header>
   <p v-if="bookId > 0" class="backfill-banner">正在为书库作品 #{{ bookId }} 补充缺失正文；采集确认后将保留原有评分与书架记录。</p>
   <template v-if="job">
-    <RouterLink class="text-button" to="/search">← 继续找书</RouterLink>
+    <RouterLink class="text-button" to="/search"><AppIcon name="chevron-left" /><span>继续找书</span></RouterLink>
     <JobDetail :key="job" :id="job" :book-id="bookId" @created="created" />
   </template>
   <CollectForm v-else initial-mode="search" :initial-query="initialQuery" :initial-author="initialAuthor" :book-id="bookId" @created="created" />

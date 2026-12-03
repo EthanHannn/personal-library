@@ -6,7 +6,7 @@ import ImportForm from './ImportForm.vue'
 import CollectForm from './CollectForm.vue'
 import JobDetail from './JobDetail.vue'
 import BookCover from '../book/BookCover.vue'
-import type { Job } from '../../manage'
+import type { Job, ManagedBook } from '../../manage'
 
 const job: Job = { id: 'sample-job', kind: 'import', status: 'review', input: {}, result: { title: '测试书', author: '作者', file: { path: 'sample.txt', encoding: 'utf-8', size: 123 }, chapterCount: 2, words: 12, chapters: [{ idx: 1, title: '第一章' }], warnings: ['部分正文'] }, message: '', attempts: 1, nextAt: 0, createdAt: 1, updatedAt: 1 }
 
@@ -44,6 +44,37 @@ it('uploads the chosen TXT and cover for preview without confirming publication'
     expect((data.get('txt') as File).name).toBe('小说.txt')
     expect((data.get('cover') as File).name).toBe('封面.png')
     expect(options.headers).toBeUndefined()
+  } finally { wrapper.unmount() }
+})
+
+it.each(['upload', 'path'] as const)('sends only accepted metadata fields when filling missing text in %s mode', async mode => {
+  const book: ManagedBook = { id: 42, title: '测试书', author: '作者', tag1: '玄幻', tag2: '东方', intro: '已有简介', status: 'APPROVED', hasContent: false, hasCover: true, updatedAt: 123 }
+  const fetch = vi.fn(async (_path: string, _options: RequestInit) => response(job, 202))
+  vi.stubGlobal('fetch', fetch)
+  const wrapper = mount(ImportForm, { props: { bookId: book.id, metadata: book } })
+  try {
+    const path = '新书/test.txt'
+    await wrapper.get('select').setValue(mode)
+    if (mode === 'upload') {
+      const input = wrapper.get('input[type="file"]')
+      Object.defineProperty(input.element, 'files', { value: [new File(['正文'], 'test.txt')] })
+      await input.trigger('change')
+    } else {
+      await wrapper.get('input[placeholder]').setValue(path)
+    }
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.emitted('created')).toHaveLength(1)
+    expect(fetch).toHaveBeenCalledOnce()
+    const [url, { body }] = fetch.mock.calls[0]!
+    const expected = { bookId: 42, title: '测试书', author: '作者', tag1: '玄幻', tag2: '东方', intro: '已有简介', encoding: 'utf-8' }
+    if (mode === 'upload') {
+      expect(url).toBe('/api/v1/manage/uploads')
+      expect(JSON.parse((body as FormData).get('metadata') as string)).toEqual(expected)
+    } else {
+      expect(url).toBe('/api/v1/manage/jobs')
+      expect(JSON.parse(body as string)).toEqual({ kind: 'import', input: { ...expected, path } })
+    }
   } finally { wrapper.unmount() }
 })
 

@@ -124,6 +124,7 @@ def apply(pack_path, expected_sha256, base, origin, report_dir):
     report = {"at": datetime.now(timezone.utc).isoformat(), "packSha256": expected_sha256,
               "name": config["name"], "sample": sample, "state": "started"}
     source = None
+    modified = False
     try:
         before = client.request("/api/v1/manage/sources")["sources"]
         report["before"] = [{"id": item["id"], "name": item["config"]["name"],
@@ -137,29 +138,33 @@ def apply(pack_path, expected_sha256, base, origin, report_dir):
         source = matches[0] if matches else None
         if source and canonical(source["config"]) != canonical(config):
             raise RuntimeError("An existing source has different rules; refusing to replace it")
+        search_cases = ([sample, *sample.get("searchChecks", []), sample, sample]
+                        if sample.get("query") else [])
+        if len(search_cases) > 6:
+            raise ValueError("Too many search acceptance cases")
+        for case in search_cases:
+            if any(not case.get(key) for key in ("query", "title", "author", "url")):
+                raise ValueError("Search acceptance case is incomplete")
         if source is None:
             source = client.request("/api/v1/manage/sources", "POST", {
                 "config": config, "enabled": False, "expectedVersion": 0})
+            modified = True
             report["created"] = source["id"]
         if source["enabled"]:
             source = client.set_enabled(source, False)
+            modified = True
         passed, first = checked_source(client, source, sample)
         report["disabledCheck"] = first
         if not passed:
             raise RuntimeError("Source sample failed while disabled")
         source = client.set_enabled(source, True)
+        modified = True
         passed, second = checked_source(client, source, sample)
         report["enabledCheck"] = second
         if not passed:
             raise RuntimeError("Source sample failed after enabling")
-        search_cases = ([sample, *sample.get("searchChecks", []), sample, sample]
-                        if sample.get("query") else [])
-        if len(search_cases) > 6:
-            raise ValueError("Too many search acceptance cases")
         report["searchIdentity"] = []
         for case in search_cases:
-            if any(not case.get(key) for key in ("query", "title", "author", "url")):
-                raise ValueError("Search acceptance case is incomplete")
             passed, search = checked_search(client, source, case)
             report["searchIdentity"].append({"query": case["query"], **search})
             if not passed:
@@ -175,11 +180,11 @@ def apply(pack_path, expected_sha256, base, origin, report_dir):
     except Exception as error:
         report["state"] = "failed"
         report["error"] = str(error)
-        if source:
+        if modified:
             try:
                 current = next(item for item in client.request("/api/v1/manage/sources")["sources"]
                                if item["id"] == source["id"])
-                if current["enabled"]:
+                if current["enabled"] and current["version"] == source["version"]:
                     report["disabledAfterFailure"] = client.set_enabled(current, False)["version"]
             except Exception as disable_error:
                 report["disableError"] = str(disable_error)

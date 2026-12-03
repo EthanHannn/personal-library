@@ -39,7 +39,7 @@ async function upload(event: Event) {
     <p v-if="hasCover" class="muted">找到匹配的新封面后再替换；查找失败会保留当前封面。</p>
     <div class="cover-actions">
       <button v-if="!job" class="text-button" :disabled="pending" @click="request">{{ pending ? '正在排队…' : hasCover ? '重新检查并更新封面' : '检查并补全真实封面' }}</button>
-      <RouterLink v-else :to="{ path: '/manage', query: { tab: 'jobs', job: job.id } }">封面任务已提交，查看进展 →</RouterLink>
+      <RouterLink v-else :to="{ path: '/manage', query: { tab: 'jobs', job: job.id } }">封面任务已提交，查看进展</RouterLink>
       <label class="text-button upload-cover-label" :aria-disabled="pending">
         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" :disabled="pending" @change="upload">
         <span>手动上传封面</span>

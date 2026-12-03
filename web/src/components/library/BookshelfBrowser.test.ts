@@ -1,9 +1,9 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import type { Book, CollectionPage } from '../../api'
-import { response, voting } from '../../test/fixtures'
+import { deferred, response, voting } from '../../test/fixtures'
 import BookshelfBrowser from './BookshelfBrowser.vue'
 import BookDetail from '../book/BookDetail.vue'
 
@@ -45,7 +45,7 @@ it('keeps a failed removal visible, retries DELETE and preserves the separate re
     expect(attempts).toBe(2)
     await router.push('/bookshelf?view=reading')
     await vi.waitFor(() => expect(wrapper.findAll('.collection-card')).toHaveLength(1))
-    expect(wrapper.text()).toContain('第 3 章 · 章内 40%')
+    expect(wrapper.text()).toContain('第 3 章 · 已读 27%')
     expect(wrapper.find('.collection-actions a').attributes('href')).toBe('/read/42')
     expect(wrapper.findAll('.shelf-tabs [aria-current="page"]')).toHaveLength(1)
     expect(wrapper.get('.shelf-tabs [aria-current="page"]').text()).toContain('最近阅读')
@@ -65,6 +65,28 @@ it('can collect an unread book without text and never creates progress on its be
     expect(wrapper.find('a[href="/read/42"]').exists()).toBe(false)
     expect(wrapper.get('.shelf-button').attributes('aria-pressed')).toBe('true')
     expect(fetch.mock.calls.some(([path]) => path.includes('/progress'))).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
+it('keeps a removed shelf entry hidden when an older foreground refresh arrives', async () => {
+  const old = deferred<Response>()
+  let reads = 0
+  const fetch = vi.fn(async (_path: string, options?: RequestInit) => {
+    if (options?.method === 'DELETE') return response({ inShelf: false })
+    return ++reads === 1 ? response(page()) : old.promise
+  })
+  vi.stubGlobal('fetch', fetch)
+  const { wrapper } = await render()
+  try {
+    await vi.waitFor(() => expect(wrapper.findAll('.collection-card')).toHaveLength(1))
+    window.dispatchEvent(new Event('library:foreground-refresh'))
+    expect(reads).toBe(2)
+    await wrapper.findAll('button').find(b => b.text() === '移出书架')!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('书架还是空的'))
+    old.resolve(response(page()))
+    await flushPromises()
+    expect(wrapper.findAll('.collection-card')).toHaveLength(0)
+    expect(wrapper.get('.shelf-tabs [aria-current="page"]').text()).toBe('已收藏0')
   } finally { wrapper.unmount() }
 })
 

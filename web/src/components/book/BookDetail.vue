@@ -12,17 +12,25 @@ import BookVote from './BookVote.vue'
 import BookRecommendations from './BookRecommendations.vue'
 
 const route = useRoute()
-const { data, pending, error, reload } = useRequest<BookState>(() => `/api/v1/books/${route.params.id}`)
+const { data, pending, error, reload, cancelSilent } = useRequest<BookState>(() => `/api/v1/books/${route.params.id}`, { refreshOnFocus: true })
 const notice = shallowRef('')
 const directoryOpen = shallowRef(false)
 watch(() => route.params.id, () => { notice.value = ''; directoryOpen.value = false })
 function changed(inShelf: boolean) {
   if (!data.value) return
+  cancelSilent()
   data.value = { ...data.value, inShelf }
   notice.value = inShelf ? '已加入书架。' : '已移出书架，阅读进度已保留。'
 }
 function voted(vote: VoteSummary) {
-  if (data.value?.book.id === vote.bookId) data.value = { ...data.value, vote }
+  if (data.value?.book.id !== vote.bookId) return
+  cancelSilent()
+  data.value = { ...data.value, vote }
+}
+function coverUploaded(url: string) {
+  if (!data.value) return
+  cancelSilent()
+  data.value = { ...data.value, book: { ...data.value.book, coverUrl: url } }
 }
 </script>
 
@@ -36,7 +44,7 @@ function voted(vote: VoteSummary) {
       <summary><span>目录</span><span class="muted tabular">{{ data.book.chapterCount.toLocaleString() }} 章</span></summary>
       <BookDirectory v-if="directoryOpen" :book-id="data.book.id" :current="data.progress?.chapterIdx ?? 0" :total="data.book.chapterCount" />
     </details>
-    <CoverRequest :book-id="data.book.id" :has-cover="!!data.book.coverUrl" @uploaded="url => { if (data) data = { ...data, book: { ...data.book, coverUrl: url } } }" />
+    <CoverRequest :book-id="data.book.id" :has-cover="!!data.book.coverUrl" @uploaded="coverUploaded" />
     <BookVote :key="data.book.id" :summary="data.vote" @change="voted" />
     <BookRecommendations :key="data.book.id" :book-id="data.book.id" />
   </article>
