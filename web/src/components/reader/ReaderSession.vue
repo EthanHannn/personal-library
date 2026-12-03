@@ -202,7 +202,7 @@ async function toggleShelf() {
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     })
-    if (loader.state.value) loader.state.value = { ...loader.state.value, inShelf: next }
+    loader.setInShelf(next)
   } catch {
     // Transient errors leave shelf state unchanged; auth loss emits library:auth-lost.
   } finally {

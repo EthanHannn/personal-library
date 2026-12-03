@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/EthanHannn/personal-library/internal/storage"
@@ -37,6 +38,17 @@ type Remote struct {
 	DB       *storage.Database
 	Client   *http.Client
 	Interval time.Duration
+	slots    sync.Map
+}
+
+type sourceSlot struct {
+	mu     sync.Mutex
+	nextAt time.Time
+}
+
+func (r *Remote) slot(source string) *sourceSlot {
+	slot, _ := r.slots.LoadOrStore(source, &sourceSlot{})
+	return slot.(*sourceSlot)
 }
 
 func NewRemote(db *storage.Database) *Remote {
@@ -118,6 +130,10 @@ func (r *Remote) fetch(ctx context.Context, source, raw string, form url.Values,
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		var blocked *BlockedError
+		if errors.As(err, &blocked) {
+			return nil, blocked
+		}
 		return nil, fmt.Errorf("来源连接失败，请稍后重试")
 	}
 	defer res.Body.Close()
@@ -129,9 +145,7 @@ func (r *Remote) fetch(ctx context.Context, source, raw string, form url.Values,
 		}
 	}
 	if res.StatusCode == 202 || res.StatusCode == 403 || res.StatusCode == 429 {
-		until := time.Now().Add(6 * time.Hour).UnixMilli()
-		_, _ = r.DB.Write.ExecContext(ctx, `UPDATE source_cooldowns SET next_at=? WHERE source=?`, until, source)
-		return nil, &BlockedError{Message: fmt.Sprintf("来源限制访问（HTTP %d），已暂停请求", res.StatusCode), Until: until}
+		return nil, r.cooldown(ctx, source, fmt.Sprintf("来源限制访问（HTTP %d），已暂停请求", res.StatusCode))
 	}
 	if res.StatusCode != 200 {
 		return nil, &sourceHTTPStatusError{Code: res.StatusCode}
@@ -144,34 +158,63 @@ func (r *Remote) fetch(ctx context.Context, source, raw string, form url.Values,
 		return nil, fmt.Errorf("来源响应超过大小限制")
 	}
 	if !bytes.Contains(body, []byte("vite-plugin-ssr_pageContext")) && (bytes.Contains(body, []byte("x-waf-captcha")) || bytes.Contains(body, []byte("<title>Just a moment")) || bytes.Contains(body, []byte("_cf_chl_opt"))) {
-		until := time.Now().Add(6 * time.Hour).UnixMilli()
-		_, _ = r.DB.Write.ExecContext(ctx, `UPDATE source_cooldowns SET next_at=? WHERE source=?`, until, source)
-		return nil, &BlockedError{Message: "来源返回浏览器验证页面，已暂停请求；可在浏览器采集后导入 TXT", Until: until}
+		return nil, r.cooldown(ctx, source, "来源返回浏览器验证页面，已暂停请求；可在浏览器采集后导入 TXT")
 	}
 	return body, nil
 }
+
+const upsertSourceCooldown = `INSERT INTO source_cooldowns VALUES(?,?) ON CONFLICT(source) DO UPDATE SET next_at=max(source_cooldowns.next_at, excluded.next_at)`
+
+func (r *Remote) cooldown(ctx context.Context, source, message string) error {
+	slot := r.slot(source)
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	blocked := &BlockedError{Message: message, Until: time.Now().Add(6 * time.Hour).UnixMilli()}
+	if err := r.DB.Write.QueryRowContext(ctx, upsertSourceCooldown+` RETURNING next_at`, source, blocked.Until).Scan(&blocked.Until); err != nil {
+		return fmt.Errorf("%w，无法记录冷却时间：%w", blocked, err)
+	}
+	return blocked
+}
+
 func (r *Remote) reserve(ctx context.Context, source string, interval time.Duration) error {
-	var next int64
-	if err := r.DB.Read.QueryRowContext(ctx, `SELECT coalesce((SELECT next_at FROM source_cooldowns WHERE source=?),0)`, source).Scan(&next); err != nil {
-		return err
-	}
-	wait := time.Until(time.UnixMilli(next))
-	if wait > max(10*time.Second, interval+time.Second) {
-		return &BlockedError{Message: "来源正在冷却，请稍后重试", Until: next}
-	}
-	if wait > 0 {
+	slot := r.slot(source)
+	for {
+		wait, err := r.tryReserve(ctx, slot, source, interval)
+		if err != nil || wait <= 0 {
+			return err
+		}
 		timer := time.NewTimer(wait)
-		defer timer.Stop()
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
 		}
 	}
-	if _, err := r.DB.Write.ExecContext(ctx, `INSERT INTO source_cooldowns VALUES(?,?) ON CONFLICT(source) DO UPDATE SET next_at=excluded.next_at`, source, time.Now().Add(interval).UnixMilli()); err != nil {
-		return err
+}
+
+func (r *Remote) tryReserve(ctx context.Context, slot *sourceSlot, source string, interval time.Duration) (time.Duration, error) {
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	// 每次等待结束后重新读取冷却，读写期间由同一把书源锁保护。
+	var next int64
+	if err := r.DB.Read.QueryRowContext(ctx, `SELECT coalesce((SELECT next_at FROM source_cooldowns WHERE source=?),0)`, source).Scan(&next); err != nil {
+		return 0, err
 	}
-	return nil
+	now := time.Now()
+	wait := time.UnixMilli(next).Sub(now)
+	if wait > max(10*time.Second, interval+time.Second) {
+		return 0, &BlockedError{Message: "来源正在冷却，请稍后重试", Until: next}
+	}
+	if wait = max(wait, slot.nextAt.Sub(now)); wait > 0 {
+		return wait, nil
+	}
+	if _, err := r.DB.Write.ExecContext(ctx, upsertSourceCooldown, source, now.Add(interval).UnixMilli()); err != nil {
+		return 0, err
+	}
+	// 从预约写入完成起计算进程内的间隔，排除数据库写入耗时。
+	slot.nextAt = time.Now().Add(interval)
+	return 0, nil
 }
 
 func pageData(body []byte, target any) error {

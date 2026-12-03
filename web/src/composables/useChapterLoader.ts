@@ -14,6 +14,7 @@ export function useChapterLoader(bookId: number) {
   let controller: AbortController | null = null
   let prefetchController: AbortController | null = null
   let generation = 0
+  let shelfRevision = 0
   let disposed = false
   let prefetchTimer = 0
   const bytes = (value: ReadingState) => (value.content?.text.length ?? 0) * 2
@@ -51,6 +52,7 @@ export function useChapterLoader(bookId: number) {
   async function load(chapter?: number, position?: Position | null, initial = false): Promise<ReadingState | null> {
     if (disposed) return null
     const ownGeneration = ++generation
+    const ownShelfRevision = shelfRevision
     controller?.abort(); pausePrefetch()
     const ownController = new AbortController(); controller = ownController
     loading.value = true; error.value = ''
@@ -69,7 +71,9 @@ export function useChapterLoader(bookId: number) {
         }
       }
       if (ownGeneration !== generation || disposed) return null
-      state.value = { ...result, content: block }
+      // 书架状态属于整本书，缓存和收藏操作之前发出的请求可能携带旧值。
+      const inShelf = cached || ownShelfRevision !== shelfRevision ? state.value?.inShelf ?? result.inShelf : result.inShelf
+      state.value = { ...result, content: block, inShelf }
       blocks.value = block ? [block] : []
       remember(state.value)
       return state.value
@@ -103,10 +107,16 @@ export function useChapterLoader(bookId: number) {
     } finally { if (ownGeneration === generation) loading.value = false }
   }
 
+  function setInShelf(inShelf: boolean) {
+    if (!state.value) return
+    shelfRevision++
+    state.value = { ...state.value, inShelf }
+  }
+
   function clear() {
     generation++; controller?.abort(); pausePrefetch(); cache.clear(); blocks.value = []; state.value = null; loading.value = false
   }
   window.addEventListener('library:auth-lost', clear)
   onScopeDispose(() => { disposed = true; clear(); window.removeEventListener('library:auth-lost', clear) })
-  return { state, blocks, loading, error, load, append, prefetch, pausePrefetch, clear }
+  return { state, blocks, loading, error, load, append, prefetch, pausePrefetch, setInShelf, clear }
 }

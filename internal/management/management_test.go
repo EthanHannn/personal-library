@@ -260,12 +260,95 @@ func TestQidianResumesPublicChaptersAndMarksPartial(t *testing.T) {
 	m.RunOne(ctx)
 	j = state(t, m, j.ID, "completed")
 	json.Unmarshal(j.Result, &p)
+	staging := []string{j.ID + ".10.part", j.ID + ".11.part", j.ID + ".json"}
+	var stagedBytes int64
+	for _, name := range staging {
+		info, err := m.Collected.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stagedBytes += info.Size()
+	}
+	published, err := m.Collected.ReadFile(j.ID + ".txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := m.CleanupStaging(ctx)
+	if err != nil || report.RemovedFiles != len(staging) || report.FreedBytes != stagedBytes {
+		t.Fatalf("已完成采集的清理结果为 %+v，期望释放 %d 字节：%v", report, stagedBytes, err)
+	}
+	for _, name := range staging {
+		if _, err := m.Collected.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("暂存文件 %s 未删除：%v", name, err)
+		}
+	}
+	if after, err := m.Collected.ReadFile(j.ID + ".txt"); err != nil || !bytes.Equal(after, published) {
+		t.Fatalf("清理后正式正文已变化：%v", err)
+	}
 	_, c, f, err := storage.NewRepository(m.DB).Chapter(ctx, p.BookID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if block, err := m.Reader.Read(ctx, f, c.Start, c.End, c.Start, 4096); err != nil || !strings.Contains(block.Text, "正文中") {
 		t.Fatal(block, err)
+	}
+}
+
+func TestQidianStopsCollectingWhenSourceIsDisabled(t *testing.T) {
+	m, _ := fixture(t)
+	ctx := t.Context()
+	source, err := m.Source(ctx, "qidian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := enqueue(t, m, "collect", Input{URL: "https://m.qidian.com/book/123/", MaxChapters: 2})
+	checkpoint := j.ID + ".json"
+	initial := capture{
+		Metadata: Metadata{Title: "测试采集", Author: "作者"},
+		Source:   Source{Name: "qidian", ID: "123", URL: j.Input.URL, Total: 2, Downloaded: 2, Complete: true},
+		Chapters: []collectedChapter{{ID: 10, Title: "开始"}, {ID: 11, Title: "继续"}},
+	}
+	raw, err := json.Marshal(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAtomic(m.Collected, checkpoint, raw); err != nil {
+		t.Fatal(err)
+	}
+	var requests []string
+	m.Remote.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		requests = append(requests, r.URL.Path)
+		if r.URL.Path != "/chapter/123/10/" {
+			return nil, fmt.Errorf("停用后仍请求：%s", r.URL.Path)
+		}
+		if _, err := m.SaveSource(ctx, source.ID, source.Version, false, source.Config); err != nil {
+			return nil, err
+		}
+		return response(200, page(map[string]any{
+			"bookInfo":    map[string]any{"bookId": 123},
+			"chapterInfo": map[string]any{"chapterId": 10, "vipStatus": 0, "content": "<p>已抓取正文</p>"},
+		})), nil
+	})
+	m.RunOne(ctx)
+	j = state(t, m, j.ID, "failed")
+	if !strings.Contains(j.Message, "书源已停用") || len(requests) != 1 {
+		t.Fatalf("停用后的任务消息为 %q，请求为 %v", j.Message, requests)
+	}
+	raw, err = m.Collected.ReadFile(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved capture
+	if err := json.Unmarshal(raw, &saved); err != nil || len(saved.Chapters) != 2 || saved.Chapters[0].Hash == "" || saved.Chapters[1].Hash != "" {
+		t.Fatalf("章节检查点未保留：%s，%v", raw, err)
+	}
+	part, err := m.Collected.ReadFile(j.ID + ".10.part")
+	if err != nil || !bytes.Contains(part, []byte("已抓取正文")) || hashBytes(part) != saved.Chapters[0].Hash {
+		t.Fatalf("已采集分片未保留：%s，%v", part, err)
+	}
+	queued := Job{ID: "new-qidian-job", Input: j.Input}
+	if _, err := m.collect(ctx, queued); err == nil || !strings.Contains(err.Error(), "书源已停用") || len(requests) != 1 {
+		t.Fatalf("已停用书源仍执行采集：%v，请求为 %v", err, requests)
 	}
 }
 
@@ -502,6 +585,8 @@ func TestCleanupStagingRemovesOnlyFailedAndCancelledArtifacts(t *testing.T) {
 INSERT INTO files VALUES(1,'_collected/keep-published.txt','utf-8',4,0,printf('%064d',1));
 INSERT INTO library_jobs(id,kind,dedupe,status,payload,created_at,updated_at) VALUES
   ('job-review','collect','d1','review','{}',1,1),
+  ('job-running','collect','d5','running','{}',1,1),
+  ('job-queued','collect','d6','queued','{}',1,1),
   ('job-cancelled','collect','d2','cancelled','{}',1,1),
   ('job-failed','import','d3','failed','{"path":"_collected/upload-dead.txt"}',1,1),
   ('job-active-upload','import','d4','review','{"path":"_collected/upload-live.txt"}',1,1);
@@ -516,6 +601,8 @@ INSERT INTO library_jobs(id,kind,dedupe,status,payload,created_at,updated_at) VA
 	writeCollected("keep-published.txt", "keep")
 	writeCollected("job-review.txt", "keep-review")
 	writeCollected("job-review.source.0.part", "keep-part")
+	writeCollected("job-running.json.tmp", "keep-running")
+	writeCollected("job-queued.10.part", "keep-queued")
 	writeCollected("job-cancelled.txt", "drop-1")
 	writeCollected("job-cancelled.source.0.part", "drop-2")
 	writeCollected("upload-dead.txt", "drop-3")
@@ -524,6 +611,9 @@ INSERT INTO library_jobs(id,kind,dedupe,status,payload,created_at,updated_at) VA
 	writeCollected("old.tmp", "drop-5")
 	oldTime := time.Now().Add(-2 * time.Hour)
 	_ = os.Chtimes(filepath.Join(collectedDir, "old.tmp"), oldTime, oldTime)
+	if err := os.Chtimes(filepath.Join(collectedDir, "job-running.json.tmp"), oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
 
 	report, err := m.CleanupStaging(ctx)
 	if err != nil {
@@ -532,7 +622,7 @@ INSERT INTO library_jobs(id,kind,dedupe,status,payload,created_at,updated_at) VA
 	if report.RemovedFiles != 5 || report.FreedBytes == 0 {
 		t.Fatalf("unexpected cleanup report: %+v", report)
 	}
-	for _, keep := range []string{"keep-published.txt", "job-review.txt", "job-review.source.0.part", "upload-live.txt"} {
+	for _, keep := range []string{"keep-published.txt", "job-review.txt", "job-review.source.0.part", "job-running.json.tmp", "job-queued.10.part", "upload-live.txt"} {
 		if _, err := os.Stat(filepath.Join(collectedDir, keep)); err != nil {
 			t.Fatalf("kept file %s removed: %v", keep, err)
 		}

@@ -370,18 +370,26 @@ func (m *Manager) collect(ctx context.Context, j Job) (Preview, error) {
 	}
 	return m.collectSource(ctx, j)
 }
+
+func (m *Manager) requireEnabledCollectionSource(ctx context.Context, id string) error {
+	current, err := m.Source(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !current.Enabled {
+		return fmt.Errorf("书源已停用，保留已采集章节，启用后可重试")
+	}
+	return nil
+}
+
 func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 	var p Preview
 	if len(j.Input.SourceSnapshots) != 1 {
 		return p, fmt.Errorf("任务缺少书源规则，请重新创建")
 	}
 	s := j.Input.SourceSnapshots[0]
-	current, err := m.Source(ctx, s.ID)
-	if err != nil {
+	if err := m.requireEnabledCollectionSource(ctx, s.ID); err != nil {
 		return p, err
-	}
-	if !current.Enabled {
-		return p, fmt.Errorf("书源已停用，启用后可重试")
 	}
 	book, err := m.fetchSourceBook(ctx, s, j.Input.URL)
 	if err != nil {
@@ -433,12 +441,8 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 		if ctx.Err() != nil {
 			return p, ctx.Err()
 		}
-		current, err = m.Source(ctx, s.ID)
-		if err != nil {
+		if err := m.requireEnabledCollectionSource(ctx, s.ID); err != nil {
 			return p, err
-		}
-		if !current.Enabled {
-			return p, fmt.Errorf("书源已停用，保留已采集章节")
 		}
 		c := &state.Chapters[i]
 		name := fmt.Sprintf("%s.source.%d.part", j.ID, i)

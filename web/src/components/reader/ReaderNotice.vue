@@ -36,6 +36,9 @@ const preferred = computed(() => {
     <template v-else-if="recovery"><p>{{ error || '正文或章节已变化，暂时无法恢复原位置。' }} 原位置仍保留。</p><div class="reader-row conflict-actions"><button class="reader-button" @click="emit('retry')">重试恢复</button><button class="reader-button" @click="emit('restart')">从本章开头阅读</button></div></template>
     <template v-else><p>{{ error }}</p><button class="reader-button" @click="emit('retry')">重新加载</button></template>
   </aside>
+  <aside v-else-if="storageUnavailable" class="reader-notice" role="status">
+    浏览器存储不可用，阅读进度暂时无法保存到本机。
+  </aside>
 </template>
 
 <style scoped>

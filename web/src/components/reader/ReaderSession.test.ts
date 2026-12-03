@@ -1,4 +1,4 @@
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { expect, it, vi } from 'vitest'
@@ -96,31 +96,52 @@ it('retries a pending local position after a network failure without replacing i
 })
 
 it('supports chapter-end navigation, immersive chrome toggling, and shelf toggling', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
-    if (path.endsWith('/shelf') && options?.method === 'PUT') return response({ bookId: 305, inShelf: true })
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.endsWith('/shelf')) return response({ bookId: 305, inShelf: options?.method === 'PUT' })
     if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 1, updatedAt: 124 } })
     const chapter = path.includes('chapter=2') ? 2 : 1
     return response({ ...reading(chapter), progress: null })
-  }))
+  })
+  vi.stubGlobal('fetch', fetch)
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) }] })
   await router.push('/read/305'); await router.isReady()
   const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
-  await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+  const prefetched = '/api/v1/books/305/reader?chapter=2'
+  const shelf = () => wrapper.get('button.reader-shelf-toggle')
+  try {
+    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+    expect(shelf().attributes('aria-pressed')).toBe('false')
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(prefetched, expect.anything()))
+    await flushPromises()
+    await shelf().trigger('click')
+    await vi.waitFor(() => expect(shelf().text()).toContain('已在书架'))
 
-  // Toggle shelf directly from reader toolbar
-  await wrapper.get('button.reader-shelf-toggle').trigger('click')
-  await vi.waitFor(() => expect(wrapper.get('button.reader-shelf-toggle').text()).toContain('已在书架'))
+    await wrapper.get('.reader-scroll').trigger('click')
+    expect(wrapper.find('.reader-toolbar').exists()).toBe(false)
+    await wrapper.get('.reader-scroll').trigger('click')
+    expect(wrapper.find('.reader-toolbar').exists()).toBe(true)
 
-  // Tap reading canvas to hide/show toolbar chrome
-  await wrapper.get('.reader-scroll').trigger('click')
-  expect(wrapper.find('.reader-toolbar').exists()).toBe(false)
-  await wrapper.get('.reader-scroll').trigger('click')
-  expect(wrapper.find('.reader-toolbar').exists()).toBe(true)
+    await wrapper.get('.reader-end-nav button.primary').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
+    expect(fetch.mock.calls.filter(([path]) => path === prefetched)).toHaveLength(1)
+    expect(shelf().text()).toContain('已在书架')
 
-  // Navigate using chapter-end button
-  await wrapper.get('.reader-end-nav button.primary').trigger('click')
-  await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
-  wrapper.unmount()
+    await shelf().trigger('click')
+    await vi.waitFor(() => expect(shelf().attributes('aria-pressed')).toBe('false'))
+    await router.push('/read/305?c=1')
+    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+    await router.push('/read/305?c=2')
+    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
+    expect(fetch.mock.calls.filter(([path]) => path === prefetched)).toHaveLength(1)
+    expect(shelf().attributes('aria-pressed')).toBe('false')
+  } finally {
+    wrapper.unmount()
+  }
+  await vi.waitFor(async () => {
+    const record = await updateLocal(305, () => {})
+    expect(record.draft).toBeNull()
+    expect(record.pending).toBeNull()
+  })
 })
 
 it('offers a chapter-start shortcut when opened mid-chapter and reloads block zero', async () => {

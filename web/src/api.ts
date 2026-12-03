@@ -116,13 +116,17 @@ export async function getJSON<T>(path: string, signal: AbortSignal): Promise<T> 
 
 export async function requestJSON<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
-  if (response.status === 401 || response.status === 403) window.dispatchEvent(new Event('library:auth-lost'))
-  if (!response.headers.get('content-type')?.startsWith('application/json')) {
+  const isJSON = response.headers.get('content-type')?.startsWith('application/json')
+  if (!response.ok) {
+    const body = isJSON ? await response.json().catch(() => null) : null
+    const code = body?.error?.code
+    if (response.status === 401 || (response.status === 403 && code !== 'invalid_origin')) {
+      window.dispatchEvent(new Event('library:auth-lost'))
+    }
+    throw new APIError(body?.error?.message ?? (isJSON ? '暂时无法读取，请重试。' : '未能读取书房数据，请刷新页面后重试。'), response.status, code, body?.progress ?? null)
+  }
+  if (!isJSON) {
     throw new APIError('未能读取书房数据，请刷新页面后重试。', response.status)
   }
-  const body = await response.json()
-  if (!response.ok) {
-    throw new APIError(body.error?.message ?? '暂时无法读取，请重试。', response.status, body.error?.code, body.progress ?? null)
-  }
-  return body as T
+  return await response.json() as T
 }

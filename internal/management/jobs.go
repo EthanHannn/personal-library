@@ -247,6 +247,8 @@ func (m *Manager) Action(ctx context.Context, id, action string) error {
 	case "cancel":
 		q = `UPDATE library_jobs SET status='cancelled',message='已取消',updated_at=? WHERE id=? AND status IN ('queued','running','review','failed')`
 	case "retry":
+		m.stagingMutex.Lock()
+		defer m.stagingMutex.Unlock()
 		q = `UPDATE library_jobs SET status='queued',message='',updated_at=? WHERE id=? AND status='failed'`
 	case "confirm":
 		q = `UPDATE library_jobs SET status='queued',message='confirm',updated_at=? WHERE id=? AND status='review' AND kind IN ('import','collect')`
@@ -379,6 +381,48 @@ func (m *Manager) CleanupStaging(ctx context.Context) (CleanupReport, error) {
 	m.stagingMutex.Lock()
 	defer m.stagingMutex.Unlock()
 	var report CleanupReport
+	activeJobs := map[string]bool{}
+	cleanableJobs := map[string]string{}
+	activeUploadPrefixes := map[string]bool{}
+	cleanableUploadPrefixes := map[string]bool{}
+	jobRows, err := m.DB.Read.QueryContext(ctx, `SELECT id, kind, status, coalesce(json_extract(payload,'$.path'),'') FROM library_jobs WHERE kind IN ('import','collect')`)
+	if err != nil {
+		return report, err
+	}
+	for jobRows.Next() {
+		var id, kind, status, payloadPath string
+		if err := jobRows.Scan(&id, &kind, &status, &payloadPath); err != nil {
+			jobRows.Close()
+			return report, err
+		}
+		uploadStem := ""
+		if strings.HasPrefix(payloadPath, "_collected/upload-") {
+			uploadStem = strings.TrimSuffix(strings.TrimPrefix(payloadPath, "_collected/"), ".txt")
+		}
+		switch status {
+		case "queued", "running", "review":
+			activeJobs[id] = true
+			if uploadStem != "" {
+				activeUploadPrefixes[uploadStem] = true
+			}
+		case "cancelled", "failed":
+			cleanableJobs[id] = status
+			if uploadStem != "" {
+				cleanableUploadPrefixes[uploadStem] = true
+			}
+		case "completed":
+			if kind == "collect" {
+				cleanableJobs[id] = status
+			}
+		}
+	}
+	if err := jobRows.Err(); err != nil {
+		jobRows.Close()
+		return report, err
+	}
+	jobRows.Close()
+
+	// 发布事务同时登记正文并完成任务，等读完任务状态再读取正文引用。
 	referenced := map[string]bool{}
 	fileRows, err := m.DB.Read.QueryContext(ctx, `SELECT path FROM files WHERE path LIKE '\_collected/%' ESCAPE '\'`)
 	if err != nil {
@@ -398,43 +442,6 @@ func (m *Manager) CleanupStaging(ctx context.Context) (CleanupReport, error) {
 	}
 	fileRows.Close()
 
-	activeJobs := map[string]bool{}
-	cleanableJobs := map[string]bool{}
-	activeUploadPrefixes := map[string]bool{}
-	cleanableUploadPrefixes := map[string]bool{}
-	jobRows, err := m.DB.Read.QueryContext(ctx, `SELECT id, status, coalesce(json_extract(payload,'$.path'),'') FROM library_jobs WHERE kind IN ('import','collect')`)
-	if err != nil {
-		return report, err
-	}
-	for jobRows.Next() {
-		var id, status, payloadPath string
-		if err := jobRows.Scan(&id, &status, &payloadPath); err != nil {
-			jobRows.Close()
-			return report, err
-		}
-		uploadStem := ""
-		if strings.HasPrefix(payloadPath, "_collected/upload-") {
-			uploadStem = strings.TrimSuffix(strings.TrimPrefix(payloadPath, "_collected/"), ".txt")
-		}
-		switch status {
-		case "queued", "running", "review":
-			activeJobs[id] = true
-			if uploadStem != "" {
-				activeUploadPrefixes[uploadStem] = true
-			}
-		case "cancelled", "failed":
-			cleanableJobs[id] = true
-			if uploadStem != "" {
-				cleanableUploadPrefixes[uploadStem] = true
-			}
-		}
-	}
-	if err := jobRows.Err(); err != nil {
-		jobRows.Close()
-		return report, err
-	}
-	jobRows.Close()
-
 	dir, err := m.Collected.Open(".")
 	if err != nil {
 		return report, err
@@ -452,7 +459,9 @@ func (m *Manager) CleanupStaging(ctx context.Context) (CleanupReport, error) {
 			continue
 		}
 		name := entry.Name()
-		if referenced[name] {
+		jobID, _, hasSuffix := strings.Cut(name, ".")
+		uploadStem := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".tmp"), ".txt"), ".json")
+		if referenced[name] || activeJobs[jobID] || activeUploadPrefixes[uploadStem] {
 			continue
 		}
 		info, err := entry.Info()
@@ -460,13 +469,15 @@ func (m *Manager) CleanupStaging(ctx context.Context) (CleanupReport, error) {
 			continue
 		}
 		removable := false
-		if strings.HasSuffix(name, ".tmp") {
+		switch {
+		case hasSuffix && cleanableJobs[jobID] == "completed":
+			removable = true
+		case strings.HasSuffix(name, ".tmp"):
 			removable = time.Since(info.ModTime()) > time.Hour
-		} else if strings.HasPrefix(name, "upload-") {
-			stem := strings.TrimSuffix(strings.TrimSuffix(name, ".txt"), ".json")
-			removable = cleanableUploadPrefixes[stem] && !activeUploadPrefixes[stem]
-		} else if jobID, _, ok := strings.Cut(name, "."); ok && jobID != "" {
-			removable = cleanableJobs[jobID] && !activeJobs[jobID]
+		case strings.HasPrefix(name, "upload-"):
+			removable = cleanableUploadPrefixes[uploadStem]
+		case hasSuffix:
+			removable = cleanableJobs[jobID] != ""
 		}
 		if !removable {
 			continue

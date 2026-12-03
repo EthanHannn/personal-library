@@ -66,6 +66,9 @@ func writeAtomic(root *os.Root, name string, data []byte) error {
 }
 func (m *Manager) collectQidian(ctx context.Context, j Job) (Preview, error) {
 	var p Preview
+	if err := m.requireEnabledCollectionSource(ctx, "qidian"); err != nil {
+		return p, err
+	}
 	id, err := qidianID(j.Input.URL)
 	if err != nil {
 		return p, err
@@ -100,6 +103,9 @@ func (m *Manager) collectQidian(ctx context.Context, j Job) (Preview, error) {
 		state.Metadata = Metadata{book.BookInfo.Title, book.BookInfo.Author, book.BookInfo.Tag1, book.BookInfo.Tag2, plainHTML(book.BookInfo.Intro)}
 		if !ValidMetadata(state.Metadata) {
 			return p, fmt.Errorf("来源书目信息不完整")
+		}
+		if err := m.requireEnabledCollectionSource(ctx, "qidian"); err != nil {
+			return p, err
 		}
 		body, err = m.Remote.Get(ctx, "qidian", "https://m.qidian.com/book/"+id+"/catalog/", 4<<20)
 		if err != nil {
@@ -158,8 +164,8 @@ func (m *Manager) collectQidian(ctx context.Context, j Job) (Preview, error) {
 		}
 	}
 	for i, c := range state.Chapters {
-		if ctx.Err() != nil {
-			return p, ctx.Err()
+		if err := m.requireEnabledCollectionSource(ctx, "qidian"); err != nil {
+			return p, err
 		}
 		name := fmt.Sprintf("%s.%d.part", j.ID, c.ID)
 		if c.Hash != "" {

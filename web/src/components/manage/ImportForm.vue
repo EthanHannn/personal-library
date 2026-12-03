@@ -149,7 +149,7 @@ async function submit() {
           @dragleave="draggingTxt = false"
           @drop.prevent="onDrop($event, 'txt')"
         >
-          <input type="file" accept="text/plain,.txt" required :disabled="pending" aria-label="TXT 文件（最多 512 MiB）" @change="choose($event, 'txt')">
+          <input type="file" accept="text/plain,.txt" :disabled="pending" aria-label="TXT 文件（最多 512 MiB）" @change="choose($event, 'txt')">
           <AppIcon name="upload" />
           <span class="dropzone-title">{{ txt ? txt.name : '点击选择或拖入 TXT 文件' }}</span>
           <span class="dropzone-sub tabular">{{ txt ? formatSize(txt.size) : '支持 UTF-8 / GB18030 / GBK，最大 512 MiB' }}</span>

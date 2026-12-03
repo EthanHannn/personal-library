@@ -18,6 +18,26 @@ it('cancels old requests and ignores responses arriving after a later chapter', 
   expect(loader.state.value?.content?.chapter.idx).toBe(2)
 })
 
+it('keeps a shelf change made while a chapter request is in flight', async () => {
+  const second = deferred<Response>()
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(response({ ...reading(1), inShelf: true }))
+    .mockReturnValueOnce(second.promise)
+    .mockResolvedValueOnce(response({ ...reading(3), inShelf: true })))
+  const loader = setup()
+  await loader.load(1)
+  expect(loader.state.value?.inShelf).toBe(true)
+
+  const loading = loader.load(2)
+  loader.setInShelf(false)
+  second.resolve(response({ ...reading(2), inShelf: true }))
+  await loading
+  expect(loader.state.value?.inShelf).toBe(false)
+
+  await loader.load(3)
+  expect(loader.state.value?.inShelf).toBe(true)
+})
+
 it('keeps the current chapter on navigation errors and clears text on authentication loss', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(response(reading(1))).mockRejectedValueOnce(new TypeError('offline')); vi.stubGlobal('fetch', fetch)
   const loader = setup(); await loader.load(1); await loader.load(2)
