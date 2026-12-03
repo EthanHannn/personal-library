@@ -127,6 +127,7 @@ async function open() {
 
 async function navigate(index: number) {
   if (blocked.value || !Number.isSafeInteger(index) || index < 1) return
+  tts.stop()
   if (recovery.value) {
     const state = await loader.load(index)
     if (!state) return
@@ -151,6 +152,7 @@ async function choose(which: 'local' | 'remote') {
 }
 
 async function restart() {
+  tts.stop()
   const index = loader.state.value?.content?.chapter.idx ?? 1
   const state = await loader.load(index)
   if (state) { await progress.restartConfirmed(); recovery.value = false; if (await restore(null)) started = true }
@@ -158,9 +160,9 @@ async function restart() {
 
 async function restartChapter() {
   if (blocked.value || loader.loading.value) return
+  tts.stop()
   const loaded = await loader.load(chapter.value, null, true)
   if (!loaded || disposed) return
-  tts.stop()
   await restore(null)
 }
 
@@ -234,9 +236,12 @@ async function visibility() {
 function leave() { snapshot(); void progress.persist(); void progress.flush(true); tts.stop(); loader.pausePrefetch() }
 watch(() => route.query.c, () => { void open() }, { immediate: true })
 watch(blocked, value => { if (value) { panel.value = null; chromeHidden.value = false; tts.stop(); loader.pausePrefetch() } })
-watch(panel, value => { if (value) chromeHidden.value = false })
+watch(panel, value => {
+  if (value) chromeHidden.value = false
+  if (value === 'tts') void tts.refreshGoogleConfig()
+})
 onMounted(() => { window.addEventListener('keydown', keyboard); window.addEventListener('pagehide', leave); document.addEventListener('visibilitychange', visibility) })
-onBeforeRouteLeave(async () => { snapshot(); await progress.persist(); void progress.flush(true); tts.stop() })
+onBeforeRouteLeave(async () => { tts.stop(); snapshot(); await progress.persist(); void progress.flush(true) })
 onBeforeUnmount(() => {
   leave(); disposed = true; generation++
   clearTimeout(workHintTimer)
@@ -264,7 +269,7 @@ onBeforeUnmount(() => {
         <ReaderSettings :preferences="prefs.preferences.value" :warning="prefs.warning.value" @update="settings" />
         <ReaderProgressDetails :message="progress.message.value" :syncing="progress.syncing.value" :can-retry="!blocked && !progress.storageError.value && !!(progress.local.value?.draft || progress.local.value?.pending)" @retry="progress.flush()" />
       </template>
-      <TtsControls v-else :supported="tts.supported.value" :voices="tts.voices.value" :status="tts.status.value" :preferences="prefs.preferences.value" :index="tts.currentIndex.value" :total="paragraphs.length" :error="tts.error.value" @toggle="tts.toggle(visibleIndex)" @stop="tts.stop" @previous="tts.start(tts.currentIndex.value - 1)" @next="tts.start(tts.currentIndex.value + 1)" @update="prefs.update({ ...prefs.preferences.value, ...$event })" />
+      <TtsControls v-else :supported="tts.supported.value" :voices="tts.voices.value" :google-config="tts.googleConfig.value" :status="tts.status.value" :preferences="prefs.preferences.value" :index="tts.currentIndex.value" :total="paragraphs.length" :error="tts.error.value" @toggle="tts.toggle(visibleIndex)" @stop="tts.stop" @previous="tts.start(tts.currentIndex.value - 1)" @next="tts.start(tts.currentIndex.value + 1)" @update="prefs.update({ ...prefs.preferences.value, ...$event })" />
     </ReaderDialog>
   </section>
 </template>

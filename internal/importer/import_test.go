@@ -86,7 +86,8 @@ func TestResumablePersonalDataMigration(t *testing.T) {
 		}
 		resumes++
 		if report.Complete {
-			if len(report.Tables) != len(mappings) || report.Integrity != "ok" || report.Legacy.Chapters != 4 || report.Legacy.Problems != 0 {
+			if report.SchemaVersion != storage.Version || len(report.Tables) != len(mappings) ||
+				report.Integrity != "ok" || report.Legacy.Chapters != 4 || report.Legacy.Problems != 0 {
 				t.Fatalf("incomplete reconciliation: %+v", report)
 			}
 			for _, check := range report.Tables {
@@ -133,7 +134,7 @@ func TestResumablePersonalDataMigration(t *testing.T) {
 	}
 	var id, original string
 	var percent float64
-	var stamp, total, files, books, rows, commentTables int64
+	var stamp, total, files, books, rows, commentTables, speechUsage int64
 	if err := db.Read.QueryRow(`SELECT reader_id,percent,updated_at FROM reading_progress WHERE id='progress'`).Scan(&id, &percent, &stamp); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +143,9 @@ func TestResumablePersonalDataMigration(t *testing.T) {
 	}
 	if err := db.Read.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='comments'`).Scan(&commentTables); err != nil || commentTables != 0 {
 		t.Fatalf("comments table remained: %d %v", commentTables, err)
+	}
+	if err := db.Read.QueryRow(`SELECT count(*) FROM tts_usage`).Scan(&speechUsage); err != nil || speechUsage != 0 {
+		t.Fatalf("legacy import altered speech usage: %d %v", speechUsage, err)
 	}
 	if err := db.Read.QueryRow(`SELECT total_score FROM rating_snapshots WHERE book_id=42`).Scan(&total); err != nil || total != 750 {
 		t.Fatal("vote totals changed", err)

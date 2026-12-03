@@ -110,14 +110,40 @@ export class APIError extends Error {
   }
 }
 
+export interface TtsVoice {
+  id: string
+  name: string
+  tier: 'chirp3-hd' | 'wavenet' | 'standard'
+  lang: string
+  microUsdPerChar: number
+}
+
+export interface TtsUsage {
+  dailyChars: number
+  monthlyChars: number
+  totalMicroUsd: number
+}
+
+export type TtsConfig = { enabled: false } | {
+  enabled: true
+  voices: TtsVoice[]
+  defaultVoice: string
+  dailyCharLimit: number
+  monthlyCharLimit: number
+  totalBudgetMicroUsd: number
+  expiresAt?: string
+  expired: boolean
+  usage: TtsUsage
+}
+
 export async function getJSON<T>(path: string, signal: AbortSignal): Promise<T> {
   return requestJSON<T>(path, { signal })
 }
 
-export async function requestJSON<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function checkedResponse(path: string, options: RequestInit) {
   const response = await fetch(path, { ...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
-  const isJSON = response.headers.get('content-type')?.startsWith('application/json')
   if (!response.ok) {
+    const isJSON = response.headers.get('content-type')?.startsWith('application/json')
     const body = isJSON ? await response.json().catch(() => null) : null
     const code = body?.error?.code
     if (response.status === 401 || (response.status === 403 && code !== 'invalid_origin')) {
@@ -125,8 +151,21 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}): P
     }
     throw new APIError(body?.error?.message ?? (isJSON ? '暂时无法读取，请重试。' : '未能读取书房数据，请刷新页面后重试。'), response.status, code, body?.progress ?? null)
   }
-  if (!isJSON) {
+  return response
+}
+
+export async function requestJSON<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await checkedResponse(path, options)
+  if (!response.headers.get('content-type')?.startsWith('application/json')) {
     throw new APIError('未能读取书房数据，请刷新页面后重试。', response.status)
   }
   return await response.json() as T
+}
+
+export async function requestAudio(path: string, options: RequestInit = {}): Promise<{ blob: Blob; cache: string }> {
+  const response = await checkedResponse(path, options)
+  if (!/^audio\/mpeg\s*(?:;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    throw new APIError('云端朗读返回的音频格式无效', response.status, 'invalid_audio')
+  }
+  return { blob: await response.blob(), cache: response.headers.get('X-TTS-Cache') ?? '' }
 }

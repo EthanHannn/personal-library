@@ -20,9 +20,9 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const Version = 7
+const Version = 8
 
-var migrationFiles = []string{"001_library.sql", "002_reading.sql", "003_management.sql", "004_sources.sql", "005_legacy_content.sql", "006_cleanup_comments.sql", "007_catalog_indexes.sql"}
+var migrationFiles = []string{"001_library.sql", "002_reading.sql", "003_management.sql", "004_sources.sql", "005_legacy_content.sql", "006_cleanup_comments.sql", "007_catalog_indexes.sql", "008_tts_usage.sql"}
 
 type Database struct {
 	Read  *sql.DB

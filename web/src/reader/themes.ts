@@ -8,8 +8,20 @@ export const themes = [
   { id: 'dark', name: '墨黑', shell: '#101214', paper: '#1B1E20', text: '#C9C4BA', title: '#D7AD70', muted: '#A5A198', accent: '#C2965B', soft: '#332C23', border: '#343536', quote: '#D68D82', bracket: '#8EA7CA', punctuation: '#70A99B', marker: '#DF7B75', number: '#C8AA68', english: '#B493C1' },
 ] as const
 
-export interface Preferences { theme: string; fontSize: number; colorize: boolean; rate: number; voice: string; workMode: boolean }
-export const defaultPreferences: Preferences = { theme: 'light', fontSize: 20, colorize: true, rate: 1, voice: '', workMode: false }
+export interface Preferences {
+  theme: string
+  fontSize: number
+  colorize: boolean
+  rate: number
+  voice: string
+  workMode: boolean
+  ttsEngine: 'browser' | 'google'
+  googleVoice: string
+}
+export const defaultPreferences: Preferences = {
+  theme: 'light', fontSize: 20, colorize: true, rate: 1, voice: '', workMode: false,
+  ttsEngine: 'browser', googleVoice: '',
+}
 
 export function validPreferences(raw: Partial<Preferences>): Preferences {
   return {
@@ -19,5 +31,7 @@ export function validPreferences(raw: Partial<Preferences>): Preferences {
     rate: Number.isFinite(raw.rate) && raw.rate! >= 0.6 && raw.rate! <= 2 ? raw.rate! : 1,
     voice: typeof raw.voice === 'string' ? raw.voice.slice(0, 512) : '',
     workMode: typeof raw.workMode === 'boolean' ? raw.workMode : false,
+    ttsEngine: raw.ttsEngine === 'google' ? 'google' : 'browser',
+    googleVoice: typeof raw.googleVoice === 'string' ? raw.googleVoice.slice(0, 128) : '',
   }
 }

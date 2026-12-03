@@ -15,9 +15,10 @@ import (
 	"github.com/EthanHannn/personal-library/internal/gateway"
 	"github.com/EthanHannn/personal-library/internal/reader"
 	"github.com/EthanHannn/personal-library/internal/storage"
+	"github.com/EthanHannn/personal-library/internal/tts"
 )
 
-func serviceFixture(t *testing.T) (http.Handler, *storage.Database) {
+func serviceFixture(t *testing.T, speechFactory ...func(*storage.Database) *tts.Service) (http.Handler, *storage.Database) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -61,7 +62,11 @@ INSERT INTO import_runs(id,source_sha256,manifest_sha256,source_version,portal_u
 		t.Fatal(err)
 	}
 	assets := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>书屋</title><div id=app></div>")}, "assets/app-test.js": {Data: []byte("console.log('shell')")}}
-	h, err := New(ctx, db, r, config, assets)
+	var speech *tts.Service
+	if len(speechFactory) > 0 {
+		speech = speechFactory[0](db)
+	}
+	h, err := New(ctx, db, r, config, assets, speech)
 	if err != nil {
 		t.Fatal(err)
 	}

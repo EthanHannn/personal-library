@@ -1,8 +1,10 @@
 import hashlib
 from contextlib import closing
+import io
 import json
 from pathlib import Path
 import sqlite3
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -33,7 +35,7 @@ class ReleaseTests(unittest.TestCase):
             asset = root / "image.tar"
             asset.write_bytes(b"verified-image")
             manifest = {"format": "personal-library/release@1", "revision": "a" * 40,
-                        "schemaVersion": 7,
+                        "schemaVersion": 8,
                         "imageId": "sha256:" + "b" * 64, "configId": "sha256:" + "c" * 64,
                         "imageRef": "personal-library:release-" + "a" * 12,
                         "files": {"image.tar": hashlib.sha256(asset.read_bytes()).hexdigest()}}
@@ -49,12 +51,55 @@ class ReleaseTests(unittest.TestCase):
 
     def test_import_report_matches_packaged_schema_version(self):
         expected = package_release.schema_version(Path(__file__).resolve().parents[1])
+        self.assertEqual(expected, 8)
         report = {"complete": True, "integrityCheck": "ok", "schemaVersion": expected,
                   "tables": [{"sourceRows": 1, "targetRows": 1,
                               "sourceSha256": "a" * 64, "targetSha256": "a" * 64}]}
         release.verify_import_report(report, expected)
         with self.assertRaisesRegex(ValueError, "integrity checks"):
             release.verify_import_report({**report, "schemaVersion": expected - 1}, expected)
+
+    def test_first_switch_package_records_schema_v8(self):
+        root = Path(__file__).resolve().parents[1]
+        revision = "a" * 40
+        image_ref = "personal-library:release-" + revision[:12]
+
+        def fake_command(*args):
+            if args[1] == "status":
+                return ""
+            if args[1] == "rev-parse" or "revision" in args[4]:
+                return revision
+            return "sha256:" + "b" * 64
+
+        def fake_docker(args, *, check):
+            self.assertTrue(check)
+            if args[1] == "save":
+                manifest = [{"RepoTags": [image_ref], "Config": "config.json"}]
+                with tarfile.open(args[3], "w") as image:
+                    for name, value in (("manifest.json", manifest), ("config.json", {})):
+                        data = json.dumps(value).encode()
+                        entry = tarfile.TarInfo(name)
+                        entry.size = len(data)
+                        image.addfile(entry, io.BytesIO(data))
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            evidence = folder / "evidence.json"
+            evidence.write_text('{"complete":true,"issues":[],"files":[]}', encoding="utf-8")
+            output = folder / "out"
+            with (
+                patch.object(package_release, "command", side_effect=fake_command),
+                patch.object(package_release.subprocess, "run", side_effect=fake_docker),
+            ):
+                package_release.package(root, output, evidence, "personal-library:test")
+            self.assertTrue((output / "release.tar.gz").is_file())
+            packaged = release.verify_bundle(output / "package")
+            self.assertEqual(packaged["schemaVersion"], 8)
+            release.verify_import_report({"complete": True, "integrityCheck": "ok",
+                                          "schemaVersion": 8,
+                                          "tables": [{"sourceRows": 1, "targetRows": 1,
+                                                      "sourceSha256": "c" * 64, "targetSha256": "c" * 64}]},
+                                         packaged["schemaVersion"])
 
     def test_manifest_uses_target_timestamp_and_rejects_changed_body(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -181,6 +226,57 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(report["rollback"], "prior container and database healthy")
             self.assertEqual(report["schemaBefore"], 5)
             self.assertEqual(report["schemaAfter"], 6)
+
+    def test_image_update_supports_optional_read_only_secrets(self):
+        for has_secrets in (False, True):
+            with self.subTest(has_secrets=has_secrets), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                secrets = root / "secrets"
+                if has_secrets:
+                    secrets.mkdir()
+                revision = "b" * 40
+                archive = root / "image.tar"
+                archive.write_bytes(b"test image")
+                container = {
+                    "State": {"Running": True, "Health": {"Status": "healthy"}},
+                    "Config": {
+                        "Labels": {"org.opencontainers.image.revision": update_image.OLD_REVISION},
+                        "Env": [f"{key}={value}" for key, value in update_image.ENV.items()],
+                    },
+                    "HostConfig": {"PortBindings": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "6870"}]}},
+                    "Mounts": [
+                        {"Destination": "/data/library", "Source": str(root / "data"), "RW": True},
+                        {"Destination": "/data/novels", "Source": "/opt/zhixuan-library/novels", "RW": False},
+                    ],
+                }
+                secret_mount = {"Destination": "/run/secrets/library", "Source": str(secrets), "RW": False}
+                if has_secrets:
+                    container["Mounts"].append(secret_mount)
+                new = {"Config": {"Labels": {"org.opencontainers.image.revision": revision}}}
+                with (
+                    patch.object(update_image, "ROOT", root),
+                    patch.object(update_image, "inspect", side_effect=[container, new, new]),
+                    patch.object(update_image, "backup_db"),
+                    patch.object(update_image, "schema_version", side_effect=[7, 8]),
+                    patch.object(update_image, "healthy"),
+                    patch.object(update_image, "run") as run,
+                ):
+                    update_image.update(archive, hashlib.sha256(archive.read_bytes()).hexdigest(), revision)
+                launched = [call.args for call in run.call_args_list if call.args[:3] == ("docker", "run", "-d")]
+                self.assertEqual(len(launched), 1)
+                self.assertEqual(f"type=bind,src={secrets},dst=/run/secrets/library,readonly" in launched[0],
+                                 has_secrets)
+                report = json.loads(next((root / "reports").glob("*.json")).read_text(encoding="utf-8"))
+                self.assertEqual((report["state"], report["schemaBefore"], report["schemaAfter"]),
+                                 ("healthy", 7, 8))
+                if has_secrets:
+                    secret_mount["RW"] = True
+                    with (
+                        patch.object(update_image, "ROOT", root),
+                        patch.object(update_image, "inspect", return_value=container),
+                    ):
+                        with self.assertRaisesRegex(ValueError, "mounts differ"):
+                            update_image.verify_current()
 
 
 if __name__ == "__main__":

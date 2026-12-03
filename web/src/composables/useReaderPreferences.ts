@@ -14,6 +14,8 @@ export function loadPreferences(): Preferences {
       colorize: localStorage.getItem('zx_reader_colorize') !== 'false',
       rate: Number(localStorage.getItem('zx_reader_tts_rate')),
       voice: localStorage.getItem('zx_reader_tts_voice') ?? '',
+      ttsEngine: defaultPreferences.ttsEngine,
+      googleVoice: defaultPreferences.googleVoice,
     })
     try { localStorage.setItem(key, JSON.stringify(migrated)) } catch { /* Apply readable legacy values for this session even if storage is full. */ }
     return migrated

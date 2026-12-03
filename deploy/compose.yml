@@ -9,12 +9,25 @@ services:
       LIBRARY_PUBLIC_URL: ${LIBRARY_PUBLIC_URL:?set the HTTPS library origin}
       PORTAL_AUTH_URL: ${PORTAL_AUTH_URL:?set the HTTPS Authelia origin}
       PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:?set the HTTPS portal origin}
+      # 云端朗读可选。可通过私有环境注入 GOOGLE_TTS_API_KEY，或使用下方密钥挂载。
+      # GOOGLE_TTS_CONFIG_FILE 可指定容器内的配置文件。其余 GOOGLE_TTS_* 环境变量覆盖文件配置。
+      # GOOGLE_TTS_API_KEY: ${GOOGLE_TTS_API_KEY:-}
+      # GOOGLE_TTS_CONFIG_FILE: /run/secrets/library/google-tts.json
     volumes:
       - type: bind
         source: ${LIBRARY_DATA_DIR:?set the absolute business database directory}
         target: /data/library
         bind:
           create_host_path: false
+      # 启用时先创建宿主机目录，并让容器用户可读取 google-tts.json。
+      # JSON 字段包括 apiKey、baseUrl、proxyUrl、defaultVoice、dailyCharLimit、
+      # monthlyCharLimit、totalBudgetUsd、expiresAt 和 cacheMaxMb。
+      # - type: bind
+      #   source: /opt/personal-library/secrets
+      #   target: /run/secrets/library
+      #   read_only: true
+      #   bind:
+      #     create_host_path: false
       - type: bind
         source: ${LIBRARY_NOVEL_ROOT:?set the absolute immutable novel directory}
         target: /data/novels

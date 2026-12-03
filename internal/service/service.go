@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/EthanHannn/personal-library/internal/reader"
 	"github.com/EthanHannn/personal-library/internal/storage"
 	"github.com/EthanHannn/personal-library/internal/storage/dbgen"
+	"github.com/EthanHannn/personal-library/internal/tts"
 )
 
 type Book struct {
@@ -40,7 +42,7 @@ func coverURL(id, has int64) string {
 	return "/api/v1/books/" + strconv.FormatInt(id, 10) + "/cover"
 }
 
-func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gateway.Config, assets fs.FS, managers ...*management.Manager) (http.Handler, error) {
+func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gateway.Config, assets fs.FS, services ...any) (http.Handler, error) {
 	if _, err := gateway.Parse(config.User, config.Origin, config.AuthOrigin, config.PortalOrigin); err != nil {
 		return nil, err
 	}
@@ -66,10 +68,20 @@ func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gat
 	}
 	mux := http.NewServeMux()
 	manage := manageAPI{store: store}
-	if len(managers) > 0 {
-		manage.jobs = managers[0]
+	var speech *tts.Service
+	for _, dependency := range services {
+		switch dependency := dependency.(type) {
+		case *management.Manager:
+			manage.jobs = dependency
+		case *tts.Service:
+			speech = dependency
+		case nil:
+		default:
+			return nil, fmt.Errorf("unsupported service dependency %T", dependency)
+		}
 	}
 	manage.register(mux)
+	ttsAPI{speech}.register(mux)
 	reading := readingAPI{store: store, content: api, readerID: user.ID}
 	collections := collectionAPI{store: store, readerID: user.ID}
 	catalog := catalogAPI{store: store}

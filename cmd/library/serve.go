@@ -18,6 +18,7 @@ import (
 	"github.com/EthanHannn/personal-library/internal/reader"
 	"github.com/EthanHannn/personal-library/internal/service"
 	"github.com/EthanHannn/personal-library/internal/storage"
+	"github.com/EthanHannn/personal-library/internal/tts"
 	"github.com/EthanHannn/personal-library/web"
 )
 
@@ -27,6 +28,7 @@ func serve(args []string) error {
 	novels := flags.String("novels", "", "immutable novel root")
 	covers := flags.String("covers", "", "cover directory; defaults to covers beside the database")
 	collected := flags.String("collected", "", "collected content directory; defaults to collected beside the database")
+	ttsCache := flags.String("tts-cache", "", "speech cache directory; defaults to tts-cache beside the database")
 	listen := flags.String("listen", "127.0.0.1:8080", "HTTP listen address; only a trusted gateway may access it")
 	webDir := flags.String("web-dir", "", "optional development override for the built static app")
 	if err := flags.Parse(args); err != nil {
@@ -79,7 +81,19 @@ func serve(args []string) error {
 			return err
 		}
 	}
-	handler, err := service.New(ctx, db, r, config, assets, manager)
+	speechConfig, err := tts.LoadConfig()
+	if err != nil {
+		return err
+	}
+	if *ttsCache == "" {
+		*ttsCache = filepath.Join(filepath.Dir(*dbPath), "tts-cache")
+	}
+	speech, err := tts.New(ctx, db, speechConfig, *ttsCache)
+	if err != nil {
+		return err
+	}
+	defer speech.Close()
+	handler, err := service.New(ctx, db, r, config, assets, manager, speech)
 	if err != nil {
 		return err
 	}

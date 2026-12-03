@@ -69,10 +69,26 @@ type Content struct {
 	ChapterEnd     int64           `json:"chapterEnd"`
 }
 
-func (a *App) Handler(config gateway.Config, mux *http.ServeMux, mode string) http.Handler {
+func (a *App) Handler(config gateway.Config, mux *http.ServeMux, mode string, ttsCapacity ...int) http.Handler {
 	mux.HandleFunc("GET /api/v1/books/{id}/chapters/{idx}/content", a.content)
 	mux.HandleFunc("GET /api/v1/books/{id}/chapters", a.chapters)
+	capacity := 2
+	if len(ttsCapacity) > 0 && ttsCapacity[0] > 0 {
+		capacity = ttsCapacity[0]
+	}
+	ttsRequests := make(chan struct{}, capacity)
 	protected := config.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		synthesize := r.Method == http.MethodPost && r.URL.Path == "/api/v1/tts/synthesize"
+		if synthesize {
+			select {
+			case ttsRequests <- struct{}{}:
+				defer func() { <-ttsRequests }()
+			default:
+				w.Header().Set("Retry-After", "1")
+				gateway.Error(w, 429, "tts_busy", "云端朗读繁忙，请稍后重试")
+				return
+			}
+		}
 		select {
 		case a.requests <- struct{}{}:
 			defer func() { <-a.requests }()
@@ -82,7 +98,9 @@ func (a *App) Handler(config gateway.Config, mux *http.ServeMux, mode string) ht
 			return
 		}
 		limit := 5 * time.Second
-		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads" {
+		if synthesize {
+			limit = 20 * time.Second
+		} else if r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads" {
 			limit = 30 * time.Minute
 		} else if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/books/") &&
 			strings.HasSuffix(r.URL.Path, "/cover") && strings.Count(r.URL.Path, "/") == 5 {

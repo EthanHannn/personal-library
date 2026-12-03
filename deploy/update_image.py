@@ -77,8 +77,10 @@ def verify_current():
         raise ValueError("Expected healthy production Go library at the recorded revision")
     mounts = {item["Destination"]: (item["Source"], item["RW"])
               for item in container["Mounts"]}
-    if mounts != {"/data/library": (str(ROOT / "data"), True),
-                  "/data/novels": ("/opt/zhixuan-library/novels", False)}:
+    required_mounts = {"/data/library": (str(ROOT / "data"), True),
+                       "/data/novels": ("/opt/zhixuan-library/novels", False)}
+    secrets_mount = {"/run/secrets/library": (str(ROOT / "secrets"), False)}
+    if mounts not in (required_mounts, required_mounts | secrets_mount):
         raise ValueError("Production data mounts differ from the reviewed layout")
     if host["PortBindings"].get("8080/tcp") != [{"HostIp": "127.0.0.1", "HostPort": "6870"}]:
         raise ValueError("Production loopback port differs from the reviewed layout")
@@ -163,6 +165,8 @@ def update(archive, expected_hash, revision):
                 "--log-opt", "max-file=3", "-p", "127.0.0.1:6870:8080",
                 "--mount", f"type=bind,src={ROOT / 'data'},dst=/data/library",
                 "--mount", "type=bind,src=/opt/zhixuan-library/novels,dst=/data/novels,readonly"]
+        if (ROOT / "secrets").is_dir():
+            args.extend(["--mount", f"type=bind,src={ROOT / 'secrets'},dst=/run/secrets/library,readonly"])
         for key, value in ENV.items():
             args.extend(["-e", key + "=" + value])
         run(*args, image)

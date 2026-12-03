@@ -398,3 +398,53 @@ func TestUpgradeV6CreatesCatalogIndexes(t *testing.T) {
 		t.Fatalf("book altered after v7 migration: %q %v", title, err)
 	}
 }
+
+func TestUpgradeV7CreatesTTSUsageWithValidHistory(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v7.db")
+	db, err := Connect(ctx, path, "rwc", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT`); err != nil {
+		t.Fatal(err)
+	}
+	for version := 1; version <= 7; version++ {
+		raw, checksum, err := migration(version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations VALUES(?,?,0)`, version, checksum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if got, err := schemaVersion(ctx, upgraded.Read); err != nil || got != 8 {
+		t.Fatalf("schema history: version %d, %v", got, err)
+	}
+	var count int
+	if err := upgraded.Read.QueryRow(`SELECT count(*) FROM tts_usage`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("new usage ledger: %d, %v", count, err)
+	}
+	if _, err := upgraded.Write.Exec(`INSERT INTO tts_usage VALUES('total',-1,0,0)`); err == nil {
+		t.Fatal("negative usage was accepted")
+	}
+	var integrity string
+	if err := upgraded.Read.QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
+		t.Fatalf("upgraded integrity: %s, %v", integrity, err)
+	}
+}

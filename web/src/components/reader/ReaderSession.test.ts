@@ -3,7 +3,7 @@ import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { expect, it, vi } from 'vitest'
 import ReaderSession from './ReaderSession.vue'
-import { content, position, reading, response } from '../../test/fixtures'
+import { cloudTtsConfig, content, deferred, position, reading, response } from '../../test/fixtures'
 import { updateLocal } from '../../reader/localProgress'
 
 async function expectQuietRestore(wrapper: VueWrapper) {
@@ -47,7 +47,7 @@ it('updates the deep link to the chosen conflict position so a refresh keeps the
   })
 })
 
-it('starts speech at the first paragraph after replacing a full window', async () => {
+it.each(['browser', 'google'] as const)('starts %s speech at the first paragraph after replacing a full window', async engine => {
   class Utterance { onend?: () => void; constructor(public text: string) {} }
   const speak = vi.fn<(utterance: Utterance) => void>()
   vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
@@ -56,6 +56,23 @@ it('starts speech at the first paragraph after replacing a full window', async (
     getVoices: () => [{ voiceURI: 'zh-test', lang: 'zh-CN' }],
     addEventListener: vi.fn(), removeEventListener: vi.fn(),
   })
+  const audio = {
+    src: '',
+    onended: null as (() => void) | null,
+    play: vi.fn(async () => {}),
+    pause: vi.fn(),
+    load: vi.fn(),
+    removeAttribute: vi.fn(),
+  }
+  const synthesized: string[] = []
+  if (engine === 'google') {
+    vi.stubGlobal('speechSynthesis', undefined)
+    vi.stubGlobal('Audio', class { constructor() { return audio } })
+    let clips = 0
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:reader-tts-${++clips}`)
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    localStorage.setItem('library.reader.preferences.v1', JSON.stringify({ ttsEngine: 'google' }))
+  }
 
   const firstParagraph = '甲'.repeat(175)
   const secondParagraph = '乙'.repeat(175)
@@ -66,6 +83,11 @@ it('starts speech at the first paragraph after replacing a full window', async (
   const first = { ...content(1, oldText), blockEnd: oldText.length, chapterEnd, nextCursor: 'next-block' }
   const next = { ...content(1, newText), blockToken: 'next-block', blockStart: oldText.length, blockEnd: chapterEnd, chapterEnd }
   vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/tts/config') return response(engine === 'google' ? cloudTtsConfig : { enabled: false })
+    if (path === '/api/v1/tts/synthesize') {
+      synthesized.push(JSON.parse(String(options?.body)).text)
+      return new Response('ID3', { headers: { 'Content-Type': 'audio/mpeg' } })
+    }
     if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 1, updatedAt: 124 } })
     if (path.includes('/content?cursor=next-block')) return response(next)
     return response({ ...reading(1), content: first, next: null })
@@ -74,20 +96,29 @@ it('starts speech at the first paragraph after replacing a full window', async (
     { path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) },
     { path: '/book/:id', component: { render: () => null } },
   ] })
-  await router.push('/read/307'); await router.isReady()
+  const bookId = engine === 'google' ? 308 : 307
+  await router.push(`/read/${bookId}`); await router.isReady()
   const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
   try {
     await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
     await wrapper.findAll('button').find(button => button.text() === '朗读')!.trigger('click')
     await wrapper.findAll('button').find(button => button.text() === '下一段')!.trigger('click')
-    expect(speak.mock.lastCall?.[0].text).toBe(secondParagraph)
-    speak.mock.lastCall?.[0].onend?.()
-    await vi.waitFor(() => expect(speak.mock.lastCall?.[0].text).toBe('新块开头'))
+    if (engine === 'google') {
+      await vi.waitFor(() => expect(audio.play).toHaveBeenCalledTimes(1))
+      expect(synthesized).toEqual([secondParagraph])
+      audio.onended?.()
+      await vi.waitFor(() => expect(audio.play).toHaveBeenCalledTimes(2))
+      expect(synthesized.slice(0, 2)).toEqual([secondParagraph, '新块开头'])
+    } else {
+      expect(speak.mock.lastCall?.[0].text).toBe(secondParagraph)
+      speak.mock.lastCall?.[0].onend?.()
+      await vi.waitFor(() => expect(speak.mock.lastCall?.[0].text).toBe('新块开头'))
+    }
     expect(wrapper.text()).toContain('第 1 / 5 段')
   } finally {
     wrapper.unmount()
     await vi.waitFor(async () => {
-      const record = await updateLocal(307, () => {})
+      const record = await updateLocal(bookId, () => {})
       expect(record.draft).toBeNull(); expect(record.pending).toBeNull()
     })
   }
@@ -116,6 +147,10 @@ it('turns the reader into a Word document for work mode and leaves with Escape',
   expect(wrapper.find('.reader-toolbar').exists()).toBe(true)
   expect(document.title).toBe(originalTitle)
   wrapper.unmount()
+  await vi.waitFor(async () => {
+    const record = await updateLocal(304, () => {})
+    expect(record.draft).toBeNull(); expect(record.pending).toBeNull()
+  })
 })
 
 it('retries a pending local position after a network failure without replacing it with the server opening', async () => {
@@ -190,7 +225,7 @@ it('supports chapter-end navigation, immersive chrome toggling, and shelf toggli
   })
 })
 
-it('offers a chapter-start shortcut when opened mid-chapter and reloads block zero', async () => {
+it('cancels cloud speech before awaiting the chapter-start reload', async () => {
   const headState = reading(2)
   const tailContent = {
     ...content(2, '后半段正文。\n最后一段。'),
@@ -212,9 +247,24 @@ it('offers a chapter-start shortcut when opened mid-chapter and reloads block ze
       updatedAt: 1000,
     },
   }
+  localStorage.setItem('library.reader.preferences.v1', JSON.stringify({ ttsEngine: 'google' }))
+  vi.stubGlobal('speechSynthesis', undefined)
+  const clip = deferred<Response>()
+  const reload = deferred<Response>()
+  const reloadStarted = vi.fn()
+  const createURL = vi.spyOn(URL, 'createObjectURL')
+  let speechSignal: AbortSignal | null | undefined
   vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/tts/config') return response(cloudTtsConfig)
+    if (path === '/api/v1/tts/synthesize') {
+      speechSignal = options?.signal
+      return clip.promise
+    }
     if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 4, updatedAt: 1001 } })
-    if (path.includes('chapter=2')) return response(headState)
+    if (path.includes('chapter=2')) {
+      reloadStarted(speechSignal?.aborted)
+      return reload.promise
+    }
     return response(tailState)
   }))
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) }] })
@@ -223,10 +273,27 @@ it('offers a chapter-start shortcut when opened mid-chapter and reloads block ze
   try {
     await vi.waitFor(() => expect(wrapper.find('.reader-block-start').exists()).toBe(true))
     expect(wrapper.text()).toContain('后半段正文。')
+    await wrapper.findAll('button').find(button => button.text() === '朗读')!.trigger('click')
+    const play = wrapper.get('dialog button.primary')
+    expect(play.text()).toBe('开始朗读')
+    await play.trigger('click')
+    expect(play.text()).toBe('正在加载…')
+    expect(speechSignal?.aborted).toBe(false)
+    await wrapper.get('button[aria-label="关闭"]').trigger('click')
     await wrapper.get('.reader-block-start button').trigger('click')
+    expect(reloadStarted).toHaveBeenCalledExactlyOnceWith(true)
+    expect(speechSignal?.aborted).toBe(true)
+    clip.resolve(new Response('ID3', { headers: { 'Content-Type': 'audio/mpeg' } }))
+    await flushPromises()
+    expect(createURL).not.toHaveBeenCalled()
+    reload.resolve(response(headState))
     await vi.waitFor(() => expect(wrapper.find('.reader-block-start').exists()).toBe(false))
     expect(wrapper.text()).toContain('这是正文😀。')
   } finally {
     wrapper.unmount()
+    await vi.waitFor(async () => {
+      const record = await updateLocal(306, () => {})
+      expect(record.draft).toBeNull(); expect(record.pending).toBeNull()
+    })
   }
 })

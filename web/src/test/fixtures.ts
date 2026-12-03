@@ -1,4 +1,4 @@
-import type { ContentBlock, Position, ReadingState, VoteSummary, VoteType } from '../api'
+import type { ContentBlock, Position, ReadingState, TtsConfig, VoteSummary, VoteType } from '../api'
 
 export function voting(myVote: VoteType | null = null, bookId = 42): VoteSummary {
   const source = { score: 8.5, popularity: 2, totalScore: 17, counts: { XIANCAO: 1, LIANGCAO: 1, GANCAO: 0, KUCAO: 0, DUCAO: 0 } }
@@ -22,4 +22,18 @@ export function deferred<T>() {
   let reject!: (reason: unknown) => void
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
+}
+
+export const cloudTtsConfig: Extract<TtsConfig, { enabled: true }> = {
+  enabled: true,
+  defaultVoice: 'cmn-CN-Chirp3-HD-Aoede',
+  voices: [
+    { id: 'cmn-CN-Chirp3-HD-Aoede', name: 'Aoede（女声 · Chirp 3 HD）', tier: 'chirp3-hd', lang: 'cmn-CN', microUsdPerChar: 30 },
+    { id: 'cmn-CN-Standard-A', name: '基础女声 A（Standard · 省额度）', tier: 'standard', lang: 'cmn-CN', microUsdPerChar: 4 },
+  ],
+  expired: false,
+  dailyCharLimit: 200000,
+  monthlyCharLimit: 3000000,
+  totalBudgetMicroUsd: 250000000,
+  usage: { dailyChars: 120, monthlyChars: 600, totalMicroUsd: 18000 },
 }

@@ -1,0 +1,278 @@
+package tts
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/EthanHannn/personal-library/internal/storage"
+)
+
+var (
+	ErrDisabled            = errors.New("cloud speech is disabled")
+	ErrInvalidRequest      = errors.New("invalid speech request")
+	ErrQuotaExceeded       = errors.New("speech quota exceeded")
+	ErrBusy                = errors.New("speech synthesis is busy")
+	ErrUpstreamRateLimited = errors.New("speech provider rate limited")
+	ErrUpstreamTimeout     = errors.New("speech provider timed out")
+	ErrUpstream            = errors.New("speech provider unavailable")
+)
+
+const maxResponseBytes = 4 << 20
+
+type flight struct {
+	done  chan struct{}
+	audio []byte
+	hit   bool
+	err   error
+}
+
+type Service struct {
+	cfg     Config
+	db      *storage.Database
+	cache   *diskCache
+	client  *http.Client
+	ctx     context.Context
+	cancel  context.CancelFunc
+	now     func() time.Time
+	timeout time.Duration
+
+	mu        sync.Mutex
+	flights   map[string]*flight
+	workers   sync.WaitGroup
+	closeOnce sync.Once
+	closeErr  error
+
+	slot     chan struct{}
+	tokens   float64
+	refilled time.Time
+}
+
+func New(ctx context.Context, db *storage.Database, cfg Config, cachePath string) (*Service, error) {
+	cfg.Enabled = cfg.APIKey != ""
+	s := &Service{cfg: cfg, db: db, now: time.Now, timeout: 15 * time.Second}
+	if !s.Enabled() {
+		return s, nil
+	}
+	if s.cfg.DefaultVoice == "" {
+		s.cfg.DefaultVoice = defaultVoice
+	}
+	if _, ok := findVoice(s.cfg.DefaultVoice); !ok {
+		return nil, ErrInvalidRequest
+	}
+	if s.cfg.BaseURL == "" {
+		s.cfg.BaseURL = defaultBaseURL
+	}
+	proxy, err := proxyURL(cfg.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	if proxy != nil {
+		transport.Proxy = http.ProxyURL(proxy)
+	}
+	s.client = &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	s.cache, err = openCache(cachePath, cfg.CacheMaxMB*(1<<20), maxCacheFiles)
+	if err != nil {
+		return nil, err
+	}
+	s.ctx, s.cancel = context.WithCancel(ctx)
+	s.flights = make(map[string]*flight)
+	s.slot = make(chan struct{}, 1)
+	s.tokens = 6
+	s.refilled = time.Now()
+	return s, nil
+}
+
+func (s *Service) Enabled() bool {
+	return s != nil && s.cfg.Enabled
+}
+
+func (s *Service) Close() error {
+	if !s.Enabled() {
+		return nil
+	}
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.cancel()
+		s.mu.Unlock()
+		s.workers.Wait()
+		s.client.CloseIdleConnections()
+		s.closeErr = s.cache.root.Close()
+	})
+	return s.closeErr
+}
+
+func (s *Service) Synthesize(ctx context.Context, text, voiceID string) ([]byte, bool, error) {
+	if !s.Enabled() {
+		return nil, false, ErrDisabled
+	}
+	text = strings.TrimSpace(text)
+	chars := int64(utf8.RuneCountInString(text))
+	if len(text) > 2400 || chars < 1 || chars > 600 || !utf8.ValidString(text) {
+		return nil, false, ErrInvalidRequest
+	}
+	if voiceID == "" {
+		voiceID = s.cfg.DefaultVoice
+	}
+	voice, ok := findVoice(voiceID)
+	if !ok {
+		return nil, false, ErrInvalidRequest
+	}
+	key := cacheKey(voice.ID, text)
+
+	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, false, err
+	}
+	if err := s.ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, false, err
+	}
+	if audio := s.cache.read(key); audio != nil {
+		s.mu.Unlock()
+		return audio, true, nil
+	}
+	call := s.flights[key]
+	if call == nil {
+		call = &flight{done: make(chan struct{})}
+		s.flights[key] = call
+		s.workers.Add(1)
+		go func() {
+			defer s.workers.Done()
+			call.audio, call.hit, call.err = s.synthesize(key, text, voice, chars)
+			s.mu.Lock()
+			delete(s.flights, key)
+			close(call.done)
+			s.mu.Unlock()
+		}()
+	}
+	s.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
+	case <-call.done:
+		return call.audio, call.hit, call.err
+	}
+}
+
+func (s *Service) synthesize(key, text string, voice Voice, chars int64) ([]byte, bool, error) {
+	if audio := s.cache.read(key); audio != nil {
+		return audio, true, nil
+	}
+	// 共享任务有独立的时限，单个客户端离开不会取消其他等待者。
+	ctx, cancel := context.WithTimeout(s.ctx, s.timeout)
+	defer cancel()
+	select {
+	case s.slot <- struct{}{}:
+		defer func() { <-s.slot }()
+	case <-ctx.Done():
+		return nil, false, ErrBusy
+	}
+	if ctx.Err() != nil {
+		return nil, false, ErrBusy
+	}
+	if !s.takeToken(time.Now()) {
+		return nil, false, ErrBusy
+	}
+	now := s.now()
+	if s.expired(now) {
+		return nil, false, ErrQuotaExceeded
+	}
+	periods := periodsAt(now)
+	cost := chars * voice.MicroUSDPerChar
+	if err := s.reserve(ctx, now, periods, chars, cost); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = ErrUpstreamTimeout
+		}
+		return nil, false, err
+	}
+	audio, attempted, err := s.request(ctx, text, voice)
+	if !attempted {
+		s.refund(periods, chars, cost)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	s.cache.write(key, audio)
+	return audio, false, nil
+}
+
+func (s *Service) takeToken(now time.Time) bool {
+	s.tokens = min(6, s.tokens+now.Sub(s.refilled).Seconds()/2)
+	s.refilled = now
+	if s.tokens < 1 {
+		return false
+	}
+	s.tokens--
+	return true
+}
+
+func (s *Service) request(ctx context.Context, text string, voice Voice) ([]byte, bool, error) {
+	body, err := json.Marshal(map[string]any{
+		"input":       map[string]string{"text": text},
+		"voice":       map[string]string{"languageCode": voice.Lang, "name": voice.ID},
+		"audioConfig": map[string]string{"audioEncoding": "MP3"},
+	})
+	if err != nil {
+		return nil, false, ErrUpstream
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.cfg.BaseURL, "/")+"/v1/text:synthesize", bytes.NewReader(body))
+	if err != nil {
+		return nil, false, ErrUpstream
+	}
+	req.Header.Set("X-Goog-Api-Key", s.cfg.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	if err := ctx.Err(); err != nil {
+		return nil, false, upstreamError(err)
+	}
+	response, err := s.client.Do(req)
+	if err != nil {
+		return nil, true, upstreamError(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		return nil, true, ErrUpstreamRateLimited
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 || response.ContentLength > maxResponseBytes {
+		return nil, true, ErrUpstream
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, true, upstreamError(err)
+	}
+	var result struct {
+		Audio string `json:"audioContent"`
+	}
+	if len(data) > maxResponseBytes || json.Unmarshal(data, &result) != nil {
+		return nil, true, ErrUpstream
+	}
+	audio, err := base64.StdEncoding.DecodeString(result.Audio)
+	if err != nil || len(audio) == 0 || len(audio) > maxAudioBytes {
+		return nil, true, ErrUpstream
+	}
+	return audio, true, nil
+}
+
+func upstreamError(err error) error {
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return ErrUpstreamTimeout
+	}
+	return ErrUpstream
+}
