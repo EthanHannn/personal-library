@@ -12,6 +12,33 @@ import (
 	"testing"
 )
 
+func TestGeminiDisabledRejectsDefaultVoice(t *testing.T) {
+	for _, key := range []string{testKey, ""} {
+		s, err := New(t.Context(), nil, Config{APIKey: key, DefaultVoice: "gemini-flash:Aoede"}, t.TempDir())
+		if s != nil || err == nil || !strings.Contains(err.Error(), "GOOGLE_TTS_ENABLE_GEMINI") {
+			t.Fatalf("关闭开关时接受了 Gemini 默认音色：%v", err)
+		}
+	}
+}
+
+func TestGeminiDisabledRejectsSynthesis(t *testing.T) {
+	s := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("关闭开关时请求了上游")
+		replyAudio(w, r)
+	}, nil)
+	for _, voice := range voices {
+		if voice.modelName == "" {
+			continue
+		}
+		if _, _, err := s.Synthesize(t.Context(), "正文", voice.ID); !errors.Is(err, ErrInvalidRequest) {
+			t.Errorf("关闭开关时未拒绝音色 %q：%v", voice.ID, err)
+		}
+	}
+	if got := usageNow(t, s); got != (Usage{}) {
+		t.Fatalf("拒绝的请求占用了额度：%+v", got)
+	}
+}
+
 func TestGeminiPayloadCostAndCache(t *testing.T) {
 	payloads := make(chan map[string]map[string]string, 4)
 	s := newTestService(t, func(w http.ResponseWriter, r *http.Request) {
@@ -21,7 +48,10 @@ func TestGeminiPayloadCostAndCache(t *testing.T) {
 		}
 		payloads <- body
 		replyAudio(w, r)
-	}, func(cfg *Config) { cfg.DefaultVoice = "gemini-flash:Aoede" })
+	}, func(cfg *Config) {
+		cfg.EnableGemini = true
+		cfg.DefaultVoice = "gemini-flash:Aoede"
+	})
 
 	for _, tc := range []struct {
 		voice, style, model, short, text string

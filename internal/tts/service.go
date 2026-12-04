@@ -68,14 +68,18 @@ type Service struct {
 
 func New(ctx context.Context, db *storage.Database, cfg Config, cachePath string) (*Service, error) {
 	cfg.Enabled = cfg.APIKey != ""
+	if cfg.DefaultVoice == "" {
+		cfg.DefaultVoice = defaultVoice
+	}
+	voice, ok := findVoice(cfg.DefaultVoice)
+	if ok && !voice.available(cfg.EnableGemini) {
+		return nil, errors.New("GOOGLE_TTS_DEFAULT_VOICE requires GOOGLE_TTS_ENABLE_GEMINI=true for Gemini voices")
+	}
 	s := &Service{cfg: cfg, db: db, now: time.Now, timeout: 25 * time.Second}
 	if !s.Enabled() {
 		return s, nil
 	}
-	if s.cfg.DefaultVoice == "" {
-		s.cfg.DefaultVoice = defaultVoice
-	}
-	if _, ok := findVoice(s.cfg.DefaultVoice); !ok {
+	if !ok {
 		return nil, ErrInvalidRequest
 	}
 	if s.cfg.BaseURL == "" {
@@ -138,7 +142,7 @@ func (s *Service) Synthesize(ctx context.Context, text, voiceID string, styleIDs
 		voiceID = s.cfg.DefaultVoice
 	}
 	voice, ok := findVoice(voiceID)
-	if !ok {
+	if !ok || !voice.available(s.cfg.EnableGemini) {
 		return nil, false, ErrInvalidRequest
 	}
 	var styleID string

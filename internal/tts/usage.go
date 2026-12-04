@@ -38,10 +38,18 @@ func (s *Service) PublicConfig(ctx context.Context) (PublicConfig, error) {
 	expired := s.expired(now)
 	limits := s.cfg
 	cfg := PublicConfig{
-		Enabled: true, Voices: append([]Voice(nil), voices...), DefaultVoice: s.cfg.DefaultVoice,
-		Styles: append([]Style(nil), styles...), DefaultStyle: defaultStyle,
+		Enabled: true, Voices: make([]Voice, 0, len(voices)), DefaultVoice: s.cfg.DefaultVoice,
 		DailyCharLimit: &limits.DailyCharLimit, MonthlyCharLimit: &limits.MonthlyCharLimit,
 		TotalBudgetMicroUSD: &limits.TotalBudgetMicroUSD, Expired: &expired, Usage: &usage,
+	}
+	for _, voice := range voices {
+		if voice.available(s.cfg.EnableGemini) {
+			cfg.Voices = append(cfg.Voices, voice)
+		}
+	}
+	if s.cfg.EnableGemini {
+		cfg.Styles = append([]Style(nil), styles...)
+		cfg.DefaultStyle = defaultStyle
 	}
 	if !s.cfg.ExpiresAt.IsZero() {
 		cfg.ExpiresAt = s.cfg.ExpiresAt.In(beijing).Add(-time.Second).Format(time.DateOnly)

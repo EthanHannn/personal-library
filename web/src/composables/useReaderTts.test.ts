@@ -394,6 +394,21 @@ it('adds style only for capable voices and cancels the playing batch when the ef
   }
 })
 
+it('synthesizes with the default voice when the preferred Gemini voice is unavailable', async () => {
+  const f = await mountCloud({ list: paragraphs(content(1, '正文')) })
+  try {
+    f.preferences.value = { ...f.preferences.value, googleVoice: 'gemini-pro:Charon', ttsStyle: 'calm' }
+    f.tts.start()
+    await flushPromises()
+    expect(f.synthesize).toHaveBeenCalledOnce()
+    expect(JSON.parse(String(f.synthesize.mock.calls[0][0].body))).toEqual({
+      text: '正文', voice: cloudTtsConfig.defaultVoice,
+    })
+  } finally {
+    f.wrapper.unmount()
+  }
+})
+
 it('steps by Cloud batch even when several pieces share the same paragraph index', async () => {
   const f = await mountCloud({ list: paragraphs(content(1, '甲'.repeat(260) + '乙'.repeat(260) + '\n丙')) })
   try {

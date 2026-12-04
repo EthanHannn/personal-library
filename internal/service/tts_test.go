@@ -64,17 +64,23 @@ func TestTTSConfigAndSynthesisHTTPContract(t *testing.T) {
 		_, _ = io.WriteString(w, `{"audioContent":"SUQz"}`)
 	}))
 	t.Cleanup(upstream.Close)
-	h, _ := serviceFixture(t, func(db *storage.Database) *tts.Service {
-		speech, err := tts.New(t.Context(), db, tts.Config{
-			APIKey: fakeKey, BaseURL: upstream.URL, CacheMaxMB: 1,
-			DailyCharLimit: 100, MonthlyCharLimit: 500, TotalBudgetMicroUSD: 10000,
-		}, filepath.Join(t.TempDir(), "tts-cache"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { speech.Close() })
-		return speech
-	})
+	newHandler := func(t *testing.T, enableGemini bool) http.Handler {
+		t.Helper()
+		h, _ := serviceFixture(t, func(db *storage.Database) *tts.Service {
+			speech, err := tts.New(t.Context(), db, tts.Config{
+				APIKey: fakeKey, BaseURL: upstream.URL, CacheMaxMB: 1, EnableGemini: enableGemini,
+				DailyCharLimit: 100, MonthlyCharLimit: 500, TotalBudgetMicroUSD: 10000,
+			}, filepath.Join(t.TempDir(), "tts-cache"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { speech.Close() })
+			return speech
+		})
+		return h
+	}
+	h := newHandler(t, false)
+	const geminiRequest = `{"text":"正文","voice":"gemini-flash:Aoede","style":"calm"}`
 	for _, tc := range []struct {
 		body   string
 		status int
@@ -84,6 +90,7 @@ func TestTTSConfigAndSynthesisHTTPContract(t *testing.T) {
 		{`{"text":"正文"} {}`, 400, "invalid_tts_request"},
 		{`{"text":100}`, 400, "invalid_tts_request"},
 		{`{"text":"正文","voice":"unknown"}`, 400, "invalid_tts_request"},
+		{geminiRequest, 400, "invalid_tts_request"},
 		{`{"text":"正文","style":"unknown"}`, 400, "invalid_tts_request"},
 		{`{"text":"正文","style":123}`, 400, "invalid_tts_request"},
 		{strings.Repeat(" ", ttsBodyLimit+1), 413, "payload_too_large"},
@@ -110,11 +117,33 @@ func TestTTSConfigAndSynthesisHTTPContract(t *testing.T) {
 	}
 	w := call(h, "GET", "/api/v1/tts/config", "owner")
 	var cfg tts.PublicConfig
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || !cfg.Enabled || len(cfg.Voices) != 28 || len(cfg.Styles) != 4 || cfg.DefaultStyle != "story" ||
-		strings.Contains(w.Body.String(), "\"modelName\"") || strings.Contains(w.Body.String(), "\"prompt\"") ||
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || !cfg.Enabled || len(cfg.Voices) != 16 ||
+		strings.Contains(w.Body.String(), `"styles"`) || strings.Contains(w.Body.String(), `"defaultStyle"`) ||
 		cfg.Usage == nil || *cfg.Usage != (tts.Usage{DailyChars: 6, MonthlyChars: 6, TotalMicroUSD: 180}) ||
 		cfg.DefaultVoice != "cmn-CN-Chirp3-HD-Aoede" || strings.Contains(w.Body.String(), fakeKey) ||
 		!strings.Contains(w.Body.String(), `"dailyCharLimit":100`) {
 		t.Fatalf("unexpected enabled config: %d %s", w.Code, w.Body.String())
 	}
+	for _, voice := range cfg.Voices {
+		switch voice.Tier {
+		case "chirp3-hd", "wavenet", "standard":
+		default:
+			t.Errorf("unexpected voice in default config: %+v", voice)
+		}
+	}
+
+	t.Run("Gemini enabled", func(t *testing.T) {
+		h := newHandler(t, true)
+		w := call(h, "GET", "/api/v1/tts/config", "owner")
+		var cfg tts.PublicConfig
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || !cfg.Enabled || len(cfg.Voices) != 28 ||
+			len(cfg.Styles) != 4 || cfg.DefaultStyle != "story" ||
+			strings.Contains(w.Body.String(), `"modelName"`) || strings.Contains(w.Body.String(), `"prompt"`) {
+			t.Fatalf("unexpected Gemini config: %d %s", w.Code, w.Body.String())
+		}
+		audio := postSpeech(h, geminiRequest)
+		if audio.Code != 200 || audio.Body.String() != "ID3" || audio.Header().Get("X-TTS-Cache") != "miss" {
+			t.Fatalf("unexpected Gemini synthesis: %d %s", audio.Code, audio.Body.String())
+		}
+	})
 }

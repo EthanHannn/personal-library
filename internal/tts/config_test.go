@@ -13,7 +13,7 @@ import (
 func configFile(t *testing.T, content string) string {
 	t.Helper()
 	for _, suffix := range []string{"API_KEY", "BASE_URL", "PROXY_URL", "DEFAULT_VOICE", "DAILY_CHAR_LIMIT",
-		"MONTHLY_CHAR_LIMIT", "TOTAL_BUDGET_USD", "EXPIRES_AT", "CACHE_MAX_MB"} {
+		"MONTHLY_CHAR_LIMIT", "TOTAL_BUDGET_USD", "EXPIRES_AT", "CACHE_MAX_MB", "ENABLE_GEMINI"} {
 		env := "GOOGLE_TTS_" + suffix
 		t.Setenv(env, "")
 		if err := os.Unsetenv(env); err != nil {
@@ -58,13 +58,20 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 }
 
 func TestGeminiDefaultVoiceFromFileAndEnvironment(t *testing.T) {
-	configFile(t, `{"defaultVoice":"gemini-flash:Aoede"}`)
-	if cfg, err := LoadConfig(); err != nil || cfg.DefaultVoice != "gemini-flash:Aoede" {
-		t.Fatalf("配置文件音色：%q, %v", cfg.DefaultVoice, err)
+	configFile(t, `{"defaultVoice":"gemini-flash:Aoede","enableGemini":true}`)
+	if cfg, err := LoadConfig(); err != nil || !cfg.EnableGemini || cfg.DefaultVoice != "gemini-flash:Aoede" {
+		t.Fatalf("配置文件音色或开关错误：%q, %v, %v", cfg.DefaultVoice, cfg.EnableGemini, err)
 	}
 	t.Setenv("GOOGLE_TTS_DEFAULT_VOICE", "gemini-pro:Charon")
-	if cfg, err := LoadConfig(); err != nil || cfg.DefaultVoice != "gemini-pro:Charon" {
-		t.Fatalf("环境变量音色：%q, %v", cfg.DefaultVoice, err)
+	t.Setenv("GOOGLE_TTS_ENABLE_GEMINI", "0")
+	if cfg, err := LoadConfig(); err != nil || cfg.EnableGemini || cfg.DefaultVoice != "gemini-pro:Charon" {
+		t.Fatalf("环境变量未覆盖配置：%q, %v, %v", cfg.DefaultVoice, cfg.EnableGemini, err)
+	}
+
+	configFile(t, `{"enableGemini":false}`)
+	t.Setenv("GOOGLE_TTS_ENABLE_GEMINI", " TRUE ")
+	if cfg, err := LoadConfig(); err != nil || !cfg.EnableGemini {
+		t.Fatalf("环境变量未开启 Gemini：%v, %v", cfg.EnableGemini, err)
 	}
 }
 
@@ -74,6 +81,7 @@ func TestConfigRejectsInvalidValuesAndFiles(t *testing.T) {
 		{"PROXY_URL", "file:///secret"}, {"DEFAULT_VOICE", "unknown"}, {"DAILY_CHAR_LIMIT", "-1"},
 		{"MONTHLY_CHAR_LIMIT", "-1"}, {"TOTAL_BUDGET_USD", "-1"}, {"TOTAL_BUDGET_USD", "1.0000001"},
 		{"CACHE_MAX_MB", "9223372036854775807"}, {"EXPIRES_AT", "2026-02-30"},
+		{"ENABLE_GEMINI", "yes"}, {"ENABLE_GEMINI", ""},
 	} {
 		t.Run(invalid.name+"="+invalid.value, func(t *testing.T) {
 			configFile(t, "{}")
@@ -83,7 +91,7 @@ func TestConfigRejectsInvalidValuesAndFiles(t *testing.T) {
 			}
 		})
 	}
-	for _, content := range []string{"null", `{"apiKey":"placeholder"}{}`, strings.Repeat(" ", maxConfigBytes+1)} {
+	for _, content := range []string{"null", `{"apiKey":"placeholder"}{}`, `{"enableGemini":"true"}`, strings.Repeat(" ", maxConfigBytes+1)} {
 		configFile(t, content)
 		if _, err := LoadConfig(); err == nil {
 			t.Fatal("invalid config file was accepted")

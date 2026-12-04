@@ -68,7 +68,7 @@ func usageNow(t *testing.T, s *Service) Usage {
 }
 
 func TestValidateVoiceAndText(t *testing.T) {
-	s := newTestService(t, replyAudio, nil)
+	s := newTestService(t, replyAudio, func(cfg *Config) { cfg.EnableGemini = true })
 	for _, input := range []struct{ text, voice string }{
 		{" \n　", ""}, {strings.Repeat("中", 601), ""}, {strings.Repeat("😀", 601), ""},
 		{string([]byte{0xff}), ""}, {"正常", "unknown-voice"},

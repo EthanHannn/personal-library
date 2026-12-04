@@ -25,6 +25,7 @@ var beijing = time.FixedZone("UTC+8", 8*60*60)
 
 type Config struct {
 	Enabled                                               bool
+	EnableGemini                                          bool
 	APIKey, BaseURL, ProxyURL, DefaultVoice               string
 	DailyCharLimit, MonthlyCharLimit, TotalBudgetMicroUSD int64
 	ExpiresAt                                             time.Time
@@ -37,6 +38,7 @@ func LoadConfig() (Config, error) {
 		BaseURL          string      `json:"baseUrl"`
 		ProxyURL         string      `json:"proxyUrl"`
 		DefaultVoice     string      `json:"defaultVoice"`
+		EnableGemini     bool        `json:"enableGemini"`
 		DailyCharLimit   json.Number `json:"dailyCharLimit"`
 		MonthlyCharLimit json.Number `json:"monthlyCharLimit"`
 		TotalBudgetUSD   json.Number `json:"totalBudgetUsd"`
@@ -65,6 +67,13 @@ func LoadConfig() (Config, error) {
 	cfg := Config{
 		APIKey: env("API_KEY", file.APIKey), BaseURL: env("BASE_URL", file.BaseURL),
 		ProxyURL: env("PROXY_URL", file.ProxyURL), DefaultVoice: env("DEFAULT_VOICE", file.DefaultVoice),
+		EnableGemini: file.EnableGemini,
+	}
+	if value, ok := os.LookupEnv("GOOGLE_TTS_ENABLE_GEMINI"); ok {
+		cfg.EnableGemini, err = strconv.ParseBool(strings.TrimSpace(value))
+		if err != nil {
+			return Config{}, errors.New("invalid GOOGLE_TTS_ENABLE_GEMINI")
+		}
 	}
 	cfg.Enabled = cfg.APIKey != ""
 	if cfg.BaseURL == "" {

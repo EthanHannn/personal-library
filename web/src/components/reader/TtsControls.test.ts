@@ -120,3 +120,21 @@ it('groups voice tiers, shows capable styles and exposes precise rate and auto-c
     wrapper.unmount()
   }
 })
+
+it('offers only available voice groups and selects the default for a saved Gemini voice', () => {
+  localStorage.setItem('library.reader.preferences.v1', JSON.stringify({
+    ttsEngine: 'google', googleVoice: 'gemini-flash:Aoede', ttsStyle: 'calm',
+  }))
+  const wrapper = mount(TtsControls, { props: { ...props, preferences: loadPreferences() } })
+  try {
+    const select = wrapper.get<HTMLSelectElement>('#tts-google-voice')
+    expect(select.findAll('optgroup').map(group => group.attributes('label'))).toEqual([
+      'Chirp 3 HD · 清晰', 'WaveNet / Standard · 省额度',
+    ])
+    expect(select.element.value).toBe('')
+    expect(select.get('option[value=""]').text()).toContain(cloudTtsConfig.voices[0].name)
+    expect(wrapper.find('[aria-label="朗读风格"]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})

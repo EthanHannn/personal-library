@@ -54,6 +54,10 @@ func findVoice(id string) (Voice, bool) {
 	return Voice{}, false
 }
 
+func (v Voice) available(enableGemini bool) bool {
+	return enableGemini || v.modelName == ""
+}
+
 func legacyVoice(id, name, tier string, rate int64) Voice {
 	return Voice{ID: id, Name: name, Tier: tier, Lang: "cmn-CN", MicroUSDPerChar: rate, upstreamName: id}
 }
