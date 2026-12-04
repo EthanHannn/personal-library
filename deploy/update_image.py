@@ -5,7 +5,7 @@ prior container and a consistent SQLite backup are kept, and failed updates
 restore both the prior container and the pre-migration database backup.
 """
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -16,18 +16,31 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.request import urlopen
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover - Windows unit tests
+except ImportError:  # pragma: no cover - 兼容 Windows 单元测试
     fcntl = None
 
 
 ROOT = Path("/opt/personal-library")
 NAME = "personal-library"
-OLD_REVISION = "fbaa785614c1302fbfb20f99eacbedf2b1711d67"
+OLD_REVISION = "e8c37c580bc0a563f7f26c82788793c422849db3"
+RELEASE_STAMP = r"[0-9]{8}T[0-9]{6}Z"
+BACKUP_NAME = re.compile("image-update-" + RELEASE_STAMP)
+PREVIOUS_NAME = re.compile(NAME + "-previous-" + RELEASE_STAMP)
+RELEASE_IMAGE = re.compile(NAME + r":release-[0-9a-f]{12}")
+IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+PINNED_BACKUPS = {"image-update-20261204T045004Z", "image-update-20261204T043748Z"}
+PINNED_PREVIOUS = NAME + "-previous-20261204T045004Z"
+PINNED_CONTAINER_IDS = {
+    "dd7bcc8b489843c25b248148be43ffca2c6ef0109ad9c290f2f9d6c0910103d1",
+    "34994b3697cf56a5dd5ac16a5eef833fd0c821d71030fa57e5a12ac0a02d44d2",
+}
+PINNED_IMAGES = {"personal-library:release-e8c37c580bc0", "personal-library:release-fbaa785614c1"}
 ENV = {
     "PORTAL_ALLOWED_USER": "owner",
     "LIBRARY_PUBLIC_URL": "https://library.private.xuexikuaile.fun",
@@ -123,13 +136,132 @@ def restore_db(backup):
             path.chmod(0o640)
 
 
+def write_report(path, report):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(report, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+        if hasattr(os, "O_DIRECTORY"):
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    finally:
+        Path(temp_name).unlink(missing_ok=True)
+
+
+@contextmanager
+def cleanup_step(report, target):
+    try:
+        yield
+    except Exception as error:
+        report.setdefault("cleanupErrors", []).append({"target": target, "error": str(error)})
+
+
+def mount_paths():
+    # mountinfo 能识别同一文件系统内的绑定挂载。
+    with Path("/proc/self/mountinfo").open(encoding="utf-8", errors="surrogateescape") as stream:
+        return {Path(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), line.split()[4]))
+                for line in stream}
+
+
+def cleanup_backups(report):
+    root = ROOT / "backups"
+    if root.is_symlink():
+        raise ValueError("Unexpected symlink at the backups root")
+    mounts = mount_paths()
+    resolved_root = root.resolve(strict=True)
+    candidates = []
+    for path in root.iterdir():
+        if not BACKUP_NAME.fullmatch(path.name):
+            continue
+        with cleanup_step(report, path.name):
+            if path.is_symlink() or not path.is_dir():
+                continue
+            resolved_path = resolved_root / path.name
+            if not any(mount == resolved_path or resolved_path in mount.parents for mount in mounts):
+                candidates.append(path)
+    candidates.sort(reverse=True)
+    protected = PINNED_BACKUPS | {Path(report["backup"]).parent.name}
+    for path in candidates[2:]:
+        if path.name not in protected:
+            with cleanup_step(report, path.name):
+                shutil.rmtree(path)
+
+
+def cleanup_containers(report):
+    inventory = run("docker", "container", "ls", "--all", "--no-trunc", "--format",
+                    "{{.Names}} {{.ID}} {{.State}}", capture=True)
+    candidates = []
+    for line in inventory.splitlines():
+        name, container_id, state = line.split()
+        if state == "exited" and PREVIOUS_NAME.fullmatch(name):
+            candidates.append((name, container_id))
+    protected = {PINNED_PREVIOUS, report["previousContainer"]}
+    for name, container_id in sorted(candidates, reverse=True)[1:]:
+        if name not in protected and container_id not in PINNED_CONTAINER_IDS:
+            with cleanup_step(report, name):
+                actual = run("docker", "container", "inspect", "--format", "{{.Name}} {{.State.Status}}",
+                             container_id, capture=True)
+                if actual != f"/{name} exited":
+                    raise ValueError("Container name or state changed before cleanup")
+                run("docker", "container", "rm", container_id)
+
+
+def cleanup_images(report, protected):
+    containers = run("docker", "container", "ls", "--all", "--quiet", "--no-trunc", capture=True).splitlines()
+    if not containers:
+        raise ValueError("Could not enumerate existing containers")
+    references = run("docker", "container", "inspect", "--format", "{{.Image}}",
+                     *containers, capture=True).splitlines()
+    if len(references) != len(containers) or any(
+            not IMAGE_ID.fullmatch(image_id) for image_id in references):
+        raise ValueError("Could not verify all container image references")
+    inventory = run("docker", "image", "ls", "--no-trunc", "--format",
+                    "{{.Repository}}:{{.Tag}} {{.ID}}", capture=True)
+    images = dict(line.split() for line in inventory.splitlines())
+    protected = protected | set(references) | {images[tag] for tag in PINNED_IMAGES if tag in images}
+    for tag, image_id in images.items():
+        if not RELEASE_IMAGE.fullmatch(tag) or image_id in protected:
+            continue
+        with cleanup_step(report, tag):
+            actual = run("docker", "image", "inspect", "--format", "{{.Id}}", tag, capture=True)
+            if not IMAGE_ID.fullmatch(image_id) or actual != image_id:
+                raise ValueError("Image tag changed or its identity could not be verified")
+            run("docker", "image", "rm", tag)
+
+
+def cleanup_old_releases(report, container_id, previous_image):
+    # 调用方已写入健康报告，且发布锁仍由同一进程持有。
+    current = run("docker", "container", "inspect", "--format",
+                  '{{.Id}} {{.Image}} {{.State.Running}} '
+                  '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} '
+                  '{{index .Config.Labels "org.opencontainers.image.revision"}}', NAME, capture=True)
+    current_id, current_image, running, health, revision = current.split()
+    if (current_id != container_id or running != "true" or health != "healthy" or
+            revision != report["revision"]):
+        raise ValueError("Running release no longer matches the verified healthy container")
+    with cleanup_step(report, "backups"):
+        cleanup_backups(report)
+    with cleanup_step(report, "containers"):
+        cleanup_containers(report)
+    with cleanup_step(report, "images"):
+        cleanup_images(report, {current_image, previous_image})
+
+
 def update(archive, expected_hash, revision):
     if (not re.fullmatch(r"[0-9a-f]{64}", expected_hash) or
             not re.fullmatch(r"[0-9a-f]{40}", revision) or
             archive.stat().st_size > 300 * 1024 * 1024 or
             file_hash(archive) != expected_hash):
         raise ValueError("Image archive identity or size is invalid")
-    verify_current()
+    old = verify_current()
     image = "personal-library:release-" + revision[:12]
     run("docker", "load", "--input", archive)
     if inspect(image)["Config"]["Labels"].get("org.opencontainers.image.revision") != revision:
@@ -169,7 +301,7 @@ def update(archive, expected_hash, revision):
             args.extend(["--mount", f"type=bind,src={ROOT / 'secrets'},dst=/run/secrets/library,readonly"])
         for key, value in ENV.items():
             args.extend(["-e", key + "=" + value])
-        run(*args, image)
+        container_id = run(*args, image, capture=True)
         healthy()
         if inspect(NAME)["Config"]["Labels"].get("org.opencontainers.image.revision") != revision:
             raise ValueError("Running container revision does not match the reviewed commit")
@@ -193,10 +325,19 @@ def update(archive, expected_hash, revision):
             report["rollback"] = "failed: " + str(rollback_error)
         raise
     finally:
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        write_report(report_path, report)
         print(json.dumps({"state": report["state"], "report": str(report_path),
                           "rollback": report.get("rollback")}, ensure_ascii=False), flush=True)
+
+    if report["state"] == "healthy":
+        with cleanup_step(report, "post-release verification"):
+            cleanup_old_releases(report, container_id, old["Image"])
+        if report.get("cleanupErrors"):
+            try:
+                write_report(report_path, report)
+            except Exception as error:
+                print(json.dumps({"reportWriteError": str(error), "cleanupErrors": report["cleanupErrors"]},
+                                 ensure_ascii=False), file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

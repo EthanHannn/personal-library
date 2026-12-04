@@ -7,7 +7,7 @@ import sqlite3
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import package_release
 import release
@@ -208,9 +208,13 @@ class ReleaseTests(unittest.TestCase):
             with patch.object(update_image, "ROOT", root), \
                  patch.object(update_image, "run", side_effect=fake_run), \
                  patch.object(update_image, "inspect", side_effect=fake_inspect), \
-                 patch.object(update_image, "healthy", side_effect=fake_healthy):
+                 patch.object(update_image, "healthy", side_effect=fake_healthy), \
+                 patch.object(update_image.os, "chown", create=True) as chown, \
+                 patch.object(update_image, "cleanup_old_releases") as cleanup:
                 with self.assertRaises(RuntimeError):
                     update_image.update(archive, digest, new_rev)
+                cleanup.assert_not_called()
+                chown.assert_any_call(db_path, 65532, 65532)
 
             self.assertFalse(archive.exists())
             self.assertEqual(update_image.schema_version(db_path), 5)
@@ -238,6 +242,7 @@ class ReleaseTests(unittest.TestCase):
                 archive = root / "image.tar"
                 archive.write_bytes(b"test image")
                 container = {
+                    "Image": "sha256:" + "1" * 64,
                     "State": {"Running": True, "Health": {"Status": "healthy"}},
                     "Config": {
                         "Labels": {"org.opencontainers.image.revision": update_image.OLD_REVISION},
@@ -259,6 +264,7 @@ class ReleaseTests(unittest.TestCase):
                     patch.object(update_image, "backup_db"),
                     patch.object(update_image, "schema_version", side_effect=[7, 8]),
                     patch.object(update_image, "healthy"),
+                    patch.object(update_image, "cleanup_old_releases"),
                     patch.object(update_image, "run") as run,
                 ):
                     update_image.update(archive, hashlib.sha256(archive.read_bytes()).hexdigest(), revision)
@@ -277,6 +283,228 @@ class ReleaseTests(unittest.TestCase):
                     ):
                         with self.assertRaisesRegex(ValueError, "mounts differ"):
                             update_image.verify_current()
+
+
+class ImageUpdateRotationTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(folder)
+        self.enterContext(patch.object(update_image, "ROOT", self.root))
+        self.revision = "b" * 40
+        self.container_id = "2" * 64
+        self.previous_image = "sha256:" + "1" * 64
+        self.current_image = "sha256:" + "2" * 64
+        self.backups = self.root / "backups"
+        self.report = {
+            "state": "healthy",
+            "revision": self.revision,
+            "previousContainer": "personal-library-previous-20261208T010000Z",
+            "backup": str(self.backups / "image-update-20261208T010000Z" / "library.db"),
+        }
+
+    def test_backup_rotation_preserves_latest_current_permanent_and_non_candidates(self):
+        retained = {
+            "20261014T095437Z-aa33b953d60a", "20261014T095437Z-other",
+            "image-update-20261210T010000Z", "image-update-20261209T010000Z",
+            "image-update-20261208T010000Z", "image-update-20261204T045004Z",
+            "image-update-20261204T043748Z", "image-update-20261130T010000Z-extra",
+            "image-update-20261129T010000Z", "image-update-20261128T010000Z",
+        }
+        expired = "image-update-20261127T010000Z"
+        for name in retained | {expired}:
+            (self.backups / name).mkdir(parents=True)
+        (self.backups / expired / "library.db").touch()
+        ordinary_file = self.backups / "image-update-20261212T010000Z"
+        ordinary_file.touch()
+        retained.add(ordinary_file.name)
+        mounts = {self.backups.resolve() / "image-update-20261129T010000Z",
+                  self.backups.resolve() / "image-update-20261128T010000Z" / "nested"}
+        with patch.object(update_image, "mount_paths", return_value=mounts):
+            update_image.cleanup_backups(self.report)
+        self.assertEqual({path.name for path in self.backups.iterdir()}, retained)
+
+    def test_symlink_candidate_is_never_followed(self):
+        self.backups.mkdir()
+        target = self.root / "target"
+        target.mkdir()
+        marker = target / "marker"
+        marker.touch()
+        link = self.backups / "image-update-20261201T000000Z"
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            self.skipTest("当前 Windows 用户无创建符号链接权限")
+        for name in ("image-update-20261208T010000Z", "image-update-20261209T010000Z"):
+            (self.backups / name).mkdir()
+        with patch.object(update_image, "mount_paths", return_value=set()):
+            update_image.cleanup_backups(self.report)
+        self.assertTrue(link.is_symlink())
+        self.assertTrue(marker.exists())
+
+    def test_container_rotation_uses_exact_exited_candidates_and_keeps_rollback(self):
+        expired = "personal-library-previous-20261203T010000Z"
+        inventory = "\n".join((
+            f"{expired} expired exited",
+            f"{self.report['previousContainer']} rollback exited",
+            f"{update_image.PINNED_PREVIOUS} pinned exited",
+            "personal-library-previous-20261205T010000Z "
+            "dd7bcc8b489843c25b248148be43ffca2c6ef0109ad9c290f2f9d6c0910103d1 exited",
+            "personal-library-previous-20261201T010000Z-extra similar exited",
+            "personal-library-previous-20261202T010000Z running running",
+            "personal-library-previous-20261209T010000Z newest exited",
+        ))
+        with patch.object(update_image, "run", side_effect=[inventory, f"/{expired} exited", None]) as run:
+            update_image.cleanup_containers(self.report)
+        self.assertEqual(run.call_args_list[-2:], [
+            call("docker", "container", "inspect", "--format", "{{.Name}} {{.State.Status}}",
+                 "expired", capture=True),
+            call("docker", "container", "rm", "expired"),
+        ])
+        self.assertEqual(run.call_count, 3)
+
+    def test_image_rotation_protects_all_referenced_and_permanently_pinned_ids(self):
+        stopped_image = "sha256:" + "3" * 64
+        old_image = "sha256:" + "4" * 64
+        pinned_image = "sha256:" + "5" * 64
+        other_image = "sha256:" + "6" * 64
+        old_tag = "personal-library:release-444444444444"
+        inventory = "\n".join((
+            f"personal-library:release-111111111111 {self.previous_image}",
+            f"personal-library:release-222222222222 {self.current_image}",
+            f"personal-library:release-333333333333 {stopped_image}",
+            f"personal-library:release-fbaa785614c1 {pinned_image}",
+            f"personal-library:release-555555555555 {pinned_image}",
+            f"personal-library:release-666666666666-extra {other_image}",
+            f"personal-portal:release-666666666666 {other_image}",
+            f"{old_tag} {old_image}",
+        ))
+        references = f"{self.current_image}\n{stopped_image}"
+        with patch.object(update_image, "run", side_effect=["running\nstopped", references,
+                                                           inventory, old_image, None]) as run:
+            update_image.cleanup_images(self.report, {self.current_image, self.previous_image})
+        run.assert_any_call("docker", "container", "inspect", "--format", "{{.Image}}",
+                            "running", "stopped", capture=True)
+        self.assertEqual(run.call_args_list[-2:], [
+            call("docker", "image", "inspect", "--format", "{{.Id}}", old_tag, capture=True),
+            call("docker", "image", "rm", old_tag),
+        ])
+        self.assertEqual(run.call_count, 5)
+
+    def test_incomplete_image_reference_inventory_stops_image_cleanup(self):
+        with patch.object(update_image, "run", side_effect=["running\nstopped", self.current_image]) as run:
+            with self.assertRaisesRegex(ValueError, "all container image references"):
+                update_image.cleanup_images(self.report, {self.current_image, self.previous_image})
+        self.assertEqual(run.call_count, 2)
+
+    def test_post_release_recheck_blocks_cleanup_when_container_changes(self):
+        variants = (
+            f"different-container {self.current_image} true healthy {self.revision}",
+            f"{self.container_id} {self.current_image} false healthy {self.revision}",
+            f"{self.container_id} {self.current_image} true unhealthy {self.revision}",
+            f"{self.container_id} {self.current_image} true healthy different-revision",
+        )
+        for variant in variants:
+            with (
+                self.subTest(variant=variant),
+                patch.object(update_image, "run", return_value=variant),
+                patch.object(update_image, "cleanup_backups") as backups,
+                patch.object(update_image, "cleanup_containers") as containers,
+                patch.object(update_image, "cleanup_images") as images,
+            ):
+                with self.assertRaisesRegex(ValueError, "no longer matches"):
+                    update_image.cleanup_old_releases(self.report, self.container_id, self.previous_image)
+                backups.assert_not_called()
+                containers.assert_not_called()
+                images.assert_not_called()
+
+    def arrange_update(self):
+        archive = self.root / "image.tar"
+        archive.write_bytes(b"checked image")
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.enterContext(patch.object(update_image, "verify_current", return_value={"Image": self.previous_image}))
+        config = {"Config": {"Labels": {"org.opencontainers.image.revision": self.revision}}}
+        self.enterContext(patch.object(update_image, "inspect", return_value=config))
+        self.enterContext(patch.object(update_image, "backup_db"))
+        self.enterContext(patch.object(update_image, "schema_version", return_value=8))
+        self.enterContext(patch.object(update_image, "healthy"))
+        restore = self.enterContext(patch.object(update_image, "restore_db"))
+
+        def fake_docker(*args, capture=False):
+            if args[:3] == ("docker", "container", "inspect"):
+                self.assertTrue(capture)
+                return f"{self.container_id} {self.current_image} true healthy {self.revision}"
+            return self.container_id
+
+        run = self.enterContext(patch.object(update_image, "run", side_effect=fake_docker))
+        return archive, digest, restore, run
+
+    def test_cleanup_error_preserves_healthy_report_without_rollback(self):
+        archive, digest, restore, run = self.arrange_update()
+        expired = self.backups / "image-update-20261101T010000Z"
+        another = self.backups / "image-update-20261031T010000Z"
+        for path in (expired, another, self.backups / "image-update-20261202T010000Z",
+                     self.backups / "image-update-20261201T010000Z"):
+            path.mkdir(parents=True)
+
+        def remove(path):
+            persisted = json.loads(next((self.root / "reports").glob("*.json")).read_text(encoding="utf-8"))
+            self.assertEqual(persisted["state"], "healthy")
+            if path == expired:
+                raise PermissionError("backup directory is busy")
+            path.rmdir()
+
+        with (
+            patch.object(update_image, "mount_paths", return_value=set()),
+            patch.object(update_image.shutil, "rmtree", side_effect=remove),
+            patch.object(update_image, "cleanup_containers") as containers,
+            patch.object(update_image, "cleanup_images") as images,
+        ):
+            update_image.update(archive, digest, self.revision)
+        report = json.loads(next((self.root / "reports").glob("*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(report["state"], "healthy")
+        self.assertEqual(report["cleanupErrors"], [{"target": expired.name, "error": "backup directory is busy"}])
+        self.assertTrue(expired.is_dir())
+        self.assertFalse(another.exists())
+        self.assertNotIn("rollback", report)
+        containers.assert_called_once()
+        images.assert_called_once()
+        restore.assert_not_called()
+        self.assertFalse(any(item.args[:2] == ("docker", "start") for item in run.call_args_list))
+
+    def test_failed_healthy_report_write_prevents_cleanup(self):
+        archive, digest, restore, _ = self.arrange_update()
+        with (
+            patch.object(update_image, "write_report", side_effect=OSError("disk full")),
+            patch.object(update_image, "cleanup_old_releases") as cleanup,
+        ):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                update_image.update(archive, digest, self.revision)
+        cleanup.assert_not_called()
+        restore.assert_not_called()
+
+    def test_failed_cleanup_report_rewrite_keeps_original_healthy_report(self):
+        archive, digest, restore, _ = self.arrange_update()
+        real_replace = update_image.os.replace
+
+        def commit_once(source, target):
+            if Path(target).exists():
+                raise OSError("disk full")
+            real_replace(source, target)
+
+        with (
+            patch.object(update_image, "cleanup_old_releases", side_effect=OSError("cleanup failed")),
+            patch.object(update_image.os, "replace", side_effect=commit_once),
+            patch.object(update_image.sys, "stderr", new_callable=io.StringIO) as stderr,
+        ):
+            update_image.update(archive, digest, self.revision)
+        self.assertIn("disk full", stderr.getvalue())
+        path, = (self.root / "reports").iterdir()
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(report["state"], "healthy")
+        self.assertNotIn("rollback", report)
+        restore.assert_not_called()
 
 
 if __name__ == "__main__":
