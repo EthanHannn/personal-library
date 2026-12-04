@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { computed, defineComponent, shallowRef } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useReaderTts } from './useReaderTts'
+import type { ContinueBlockResult } from './useReaderTts'
+import type { TtsConfig } from '../api'
 import { paragraphs } from '../reader/text'
 import { cloudTtsConfig, content, deferred, response } from '../test/fixtures'
 import { defaultPreferences } from '../reader/themes'
@@ -49,14 +51,14 @@ it('continues at the next block and respects a pause while that block is loading
   class Utterance { onend?: () => void; constructor(public text: string) {} }
   const engine = { cancel: vi.fn(), pause: vi.fn(), resume: vi.fn(), speak: vi.fn(), paused: true, getVoices: () => [{ voiceURI: 'zh', lang: 'zh-CN' }], addEventListener: vi.fn(), removeEventListener: vi.fn() }
   vi.stubGlobal('SpeechSynthesisUtterance', Utterance); vi.stubGlobal('speechSynthesis', engine)
-  const more = deferred<number | null>()
+  const more = deferred<ContinueBlockResult>()
   const list = shallowRef(paragraphs(content(1, '第一块')))
   let tts!: ReturnType<typeof useReaderTts>
   const wrapper = mount(defineComponent({ setup() { tts = useReaderTts(list, shallowRef({ ...defaultPreferences }), () => {}, () => more.promise); return () => null } }))
   tts.start(); (engine.speak.mock.calls[0][0] as Utterance).onend?.()
   tts.toggle(); expect(tts.status.value).toBe('paused')
   list.value = [...list.value, ...paragraphs(content(1, '第二块'))]
-  more.resolve(1); await more.promise; await Promise.resolve()
+  more.resolve({ kind: 'loaded', nextIndex: 1 }); await more.promise; await Promise.resolve()
   expect(engine.speak).toHaveBeenCalledOnce()
   tts.toggle(); expect((engine.speak.mock.calls[1][0] as Utterance).text).toBe('第二块')
   wrapper.unmount()
@@ -69,15 +71,18 @@ function mp3() {
 async function mountCloud(options: {
   list?: ReturnType<typeof paragraphs>
   synthesize?: (options: RequestInit) => Promise<Response>
-  continueBlock?: () => Promise<number | null>
+  continueBlock?: () => Promise<ContinueBlockResult>
+  config?: TtsConfig
+  onChapterEnd?: () => void
   play?: () => Promise<void>
 } = {}) {
-  const list = shallowRef(options.list ?? paragraphs(content()))
+  const list = shallowRef(options.list ?? cloudParagraphs('甲', '乙', '丙', '丁'))
   const preferences = shallowRef<Preferences>({ ...defaultPreferences, ttsEngine: 'google' })
   const follow = vi.fn()
   const synthesize = vi.fn(options.synthesize ?? (async () => mp3()))
   const instances: AudioStub[] = []
   class AudioStub {
+    currentTime = 0
     src = ''
     playbackRate = 1
     defaultPlaybackRate = 1
@@ -87,7 +92,7 @@ async function mountCloud(options: {
     play = vi.fn(options.play ?? (async () => {}))
     pause = vi.fn()
     load = vi.fn()
-    removeAttribute = vi.fn()
+    removeAttribute = vi.fn(() => { this.src = '' })
     constructor() { instances.push(this) }
   }
   const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:tts-${create.mock.calls.length}`)
@@ -96,22 +101,26 @@ async function mountCloud(options: {
   vi.stubGlobal('speechSynthesis', undefined)
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
-    if (path === '/api/v1/tts/config') return response(cloudTtsConfig)
+    if (path === '/api/v1/tts/config') return response(options.config ?? cloudTtsConfig)
     if (path === '/api/v1/tts/synthesize') return synthesize(init)
     throw new Error(`Unexpected path ${path}`)
   }))
   let tts!: ReturnType<typeof useReaderTts>
   const wrapper = mount(defineComponent({
-    setup() { tts = useReaderTts(list, preferences, follow, options.continueBlock); return () => null },
+    setup() { tts = useReaderTts(list, preferences, follow, options.continueBlock, options.onChapterEnd); return () => null },
   }))
   await flushPromises()
   expect(tts.googleConfig.value.enabled).toBe(true)
   return { list, preferences, follow, synthesize, instances, create, revoke, wrapper, tts }
 }
 
-it('plays Google audio with one element, reuses in-flight prefetch and updates speed without synthesis', async () => {
+function cloudParagraphs(...labels: string[]) {
+  return paragraphs(content(1, labels.map(label => label.repeat(210)).join('\n')))
+}
+
+it('reuses an in-flight prefetch and updates speed without additional synthesis', async () => {
   const next = deferred<Response>()
-  const list = paragraphs(content(1, '甲'.repeat(180) + '乙'))
+  const list = cloudParagraphs('甲', '乙')
   const synthesize = vi.fn().mockResolvedValueOnce(mp3()).mockReturnValueOnce(next.promise)
   const f = await mountCloud({ list, synthesize })
   try {
@@ -123,8 +132,8 @@ it('plays Google audio with one element, reuses in-flight prefetch and updates s
     expect(f.follow).toHaveBeenCalledExactlyOnceWith(0)
     expect(f.instances).toHaveLength(1)
     expect(f.synthesize.mock.calls.map(([init]) => JSON.parse(init.body as string))).toEqual([
-      { text: '甲'.repeat(180), voice: cloudTtsConfig.defaultVoice },
-      { text: '乙', voice: cloudTtsConfig.defaultVoice },
+      { text: '甲'.repeat(210), voice: cloudTtsConfig.defaultVoice },
+      { text: '乙'.repeat(210), voice: cloudTtsConfig.defaultVoice },
     ])
     const [audio] = f.instances
     f.preferences.value = { ...f.preferences.value, rate: 1.7 }
@@ -196,7 +205,7 @@ it.each(['stop', 'pause', 'voice', 'engine', 'hidden', 'unmount'])('aborts pendi
 })
 
 it('waits until the end of the loaded window and continues at index zero after replacement', async () => {
-  const next = deferred<number | null>()
+  const next = deferred<ContinueBlockResult>()
   const continueBlock = vi.fn(() => next.promise)
   const f = await mountCloud({ list: paragraphs(content(1, '块一')), continueBlock })
   try {
@@ -207,7 +216,7 @@ it('waits until the end of the loaded window and continues at index zero after r
     f.instances[0].onended?.()
     expect(continueBlock).toHaveBeenCalledTimes(1)
     f.list.value = paragraphs(content(1, '块二'))
-    next.resolve(0)
+    next.resolve({ kind: 'loaded', nextIndex: 0 })
     await flushPromises()
     expect(f.follow.mock.calls).toEqual([[0], [0]])
     expect(f.instances).toHaveLength(1)
@@ -238,7 +247,7 @@ it('fetches only the current segment with data saving enabled', async () => {
 it('discards a pending prefetch when jumping manually to a different paragraph', async () => {
   const next = deferred<Response>()
   const synthesize = vi.fn().mockResolvedValueOnce(mp3()).mockReturnValueOnce(next.promise).mockResolvedValueOnce(mp3())
-  const f = await mountCloud({ list: paragraphs(content(1, '甲\n乙\n丙')), synthesize })
+  const f = await mountCloud({ list: cloudParagraphs('甲', '乙', '丙'), synthesize })
   try {
     f.tts.start(0)
     await flushPromises()
@@ -251,6 +260,172 @@ it('discards a pending prefetch when jumping manually to a different paragraph',
     expect(f.follow.mock.calls).toEqual([[0], [2]])
     expect(f.create).toHaveBeenCalledTimes(2)
     expect(f.revoke).toHaveBeenCalledExactlyOnceWith('blob:tts-1')
+  } finally {
+    f.wrapper.unmount()
+  }
+})
+
+it('preloads the next two batches serially and swaps the active element without replaying stale callbacks', async () => {
+  const firstPrefetch = deferred<Response>()
+  const secondPrefetch = deferred<Response>()
+  const synthesize = vi.fn().mockResolvedValueOnce(mp3()).mockReturnValueOnce(firstPrefetch.promise)
+    .mockReturnValueOnce(secondPrefetch.promise).mockResolvedValue(mp3())
+  const f = await mountCloud({ synthesize })
+  try {
+    f.tts.start()
+    await flushPromises()
+    const firstAudio = f.instances[0]
+    const staleEnd = firstAudio.onended
+    expect(f.synthesize).toHaveBeenCalledTimes(2)
+    expect(f.instances).toHaveLength(1)
+    firstPrefetch.resolve(mp3())
+    await flushPromises()
+    expect(f.synthesize).toHaveBeenCalledTimes(3)
+    const [, secondAudio] = f.instances
+    expect(secondAudio.src).toBe('blob:tts-2')
+    expect(secondAudio.load).toHaveBeenCalledOnce()
+    expect(secondAudio.play).not.toHaveBeenCalled()
+    f.preferences.value = { ...f.preferences.value, rate: 1.25 }
+    for (const instance of f.instances) {
+      expect(instance).toMatchObject({ playbackRate: 1.25, defaultPlaybackRate: 1.25, preservesPitch: true })
+    }
+    secondPrefetch.resolve(mp3())
+    await flushPromises()
+    expect(f.synthesize).toHaveBeenCalledTimes(3)
+    firstAudio.onended?.()
+    expect(secondAudio.play).toHaveBeenCalledOnce()
+    await flushPromises()
+    expect(f.follow.mock.calls).toEqual([[0], [1]])
+    expect(firstAudio.src).toBe('blob:tts-3')
+    staleEnd?.()
+    expect(f.tts.activeRange.value).toEqual({ start: 1, end: 1 })
+    secondAudio.onended?.()
+    await flushPromises()
+    expect(f.follow.mock.calls).toEqual([[0], [1], [2]])
+  } finally {
+    f.wrapper.unmount()
+  }
+  expect(f.revoke.mock.calls.flat().sort()).toEqual(f.create.mock.results.map(result => result.value).sort())
+})
+
+it('reuses a standby Blob on the unlocked element and keeps it for a direct gesture when both attempts need permission', async () => {
+  const denied = new DOMException('Gesture required', 'NotAllowedError')
+  const play = vi.fn<() => Promise<void>>().mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(denied).mockRejectedValueOnce(denied).mockResolvedValue(undefined)
+  const f = await mountCloud({ list: cloudParagraphs('甲', '乙'), play })
+  try {
+    f.tts.start()
+    await flushPromises()
+    const [previous, standby] = f.instances
+    previous.onended?.()
+    await flushPromises()
+    expect(f.tts.status.value).toBe('awaiting-gesture')
+    expect(f.create.mock.calls[2][0]).toBe(f.create.mock.calls[1][0])
+    expect(standby.src).toBe('')
+    expect(standby.removeAttribute).toHaveBeenCalledWith('src')
+    expect(f.synthesize).toHaveBeenCalledTimes(2)
+    f.tts.toggle()
+    expect(play).toHaveBeenCalledTimes(4)
+    await flushPromises()
+    expect(f.tts.status.value).toBe('playing')
+    expect(f.follow.mock.calls).toEqual([[0], [1]])
+    expect(f.synthesize).toHaveBeenCalledTimes(2)
+  } finally {
+    f.wrapper.unmount()
+  }
+})
+
+it('retains current time on pause and after releasing hidden-page sources', async () => {
+  const f = await mountCloud({ list: cloudParagraphs('甲') })
+  try {
+    f.tts.start()
+    await flushPromises()
+    const [audio] = f.instances
+    audio.currentTime = 8.5
+    f.tts.toggle()
+    expect(f.tts.status.value).toBe('paused')
+    expect(audio.currentTime).toBe(8.5)
+    expect(f.revoke).not.toHaveBeenCalled()
+    f.tts.toggle()
+    await flushPromises()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(f.revoke).toHaveBeenCalledExactlyOnceWith('blob:tts-1')
+    audio.currentTime = 0
+    hidden.mockReturnValue(false)
+    f.tts.toggle()
+    expect(audio.currentTime).toBe(8.5)
+    await flushPromises()
+    expect(f.tts.status.value).toBe('playing')
+    expect(f.synthesize).toHaveBeenCalledTimes(1)
+  } finally {
+    f.wrapper.unmount()
+  }
+})
+
+it('adds style only for capable voices and cancels the playing batch when the effective style changes', async () => {
+  const voice = { id: 'gemini-flash:Aoede', tier: 'gemini-flash', supportsStyle: true, lang: 'cmn-CN', name: 'Aoede', microUsdPerChar: 150 } as const
+  const f = await mountCloud({
+    list: cloudParagraphs('甲', '乙'),
+    config: { ...cloudTtsConfig, voices: [voice, ...cloudTtsConfig.voices], defaultVoice: voice.id,
+      defaultStyle: 'story', styles: [{ id: 'story', name: '有声书', description: '' }, { id: 'calm', name: '舒缓睡前', description: '' }] },
+  })
+  try {
+    f.tts.start()
+    await flushPromises()
+    expect(JSON.parse(String(f.synthesize.mock.calls[0][0].body))).toMatchObject({ voice: voice.id, style: 'story' })
+    f.preferences.value = { ...f.preferences.value, ttsStyle: 'calm' }
+    expect(f.tts.status.value).toBe('idle')
+    expect(f.revoke).toHaveBeenCalledTimes(2)
+    f.tts.start()
+    await flushPromises()
+    expect(JSON.parse(String(f.synthesize.mock.calls[2][0].body))).toMatchObject({ style: 'calm' })
+    f.preferences.value = { ...f.preferences.value, googleVoice: cloudTtsConfig.defaultVoice }
+    f.tts.start()
+    await flushPromises()
+    expect(JSON.parse(String(f.synthesize.mock.calls[4][0].body))).not.toHaveProperty('style')
+    f.preferences.value = { ...f.preferences.value, ttsStyle: 'story' }
+    expect(f.tts.status.value).toBe('playing')
+    window.dispatchEvent(new Event('library:auth-lost'))
+    expect(f.tts.status.value).toBe('idle')
+    expect(f.create).toHaveBeenCalledTimes(f.revoke.mock.calls.length)
+  } finally {
+    f.wrapper.unmount()
+  }
+})
+
+it('steps by Cloud batch even when several pieces share the same paragraph index', async () => {
+  const f = await mountCloud({ list: paragraphs(content(1, '甲'.repeat(260) + '乙'.repeat(260) + '\n丙')) })
+  try {
+    f.tts.start()
+    await flushPromises()
+    f.tts.next()
+    await flushPromises()
+    expect(f.tts.stepIndex.value).toBe(1)
+    expect(f.tts.activeRange.value).toEqual({ start: 0, end: 0 })
+    expect(f.tts.currentIndex.value).toBe(0)
+    f.tts.next()
+    await flushPromises()
+    expect(f.tts.currentIndex.value).toBe(1)
+    f.tts.previous()
+    await flushPromises()
+    expect(f.tts.stepIndex.value).toBe(1)
+    expect(f.tts.currentIndex.value).toBe(0)
+  } finally {
+    f.wrapper.unmount()
+  }
+})
+
+it.each(['chapter-end', 'blocked', 'error'] as const)('handles %s independently after natural playback ends', async kind => {
+  const onChapterEnd = vi.fn()
+  const f = await mountCloud({ list: cloudParagraphs('甲'), continueBlock: async () => ({ kind }), onChapterEnd })
+  try {
+    f.tts.start()
+    await flushPromises()
+    f.instances[0].onended?.()
+    await flushPromises()
+    expect(onChapterEnd).toHaveBeenCalledTimes(kind === 'chapter-end' ? 1 : 0)
+    expect(!!f.tts.error.value).toBe(kind === 'error')
   } finally {
     f.wrapper.unmount()
   }

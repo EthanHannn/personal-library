@@ -6,6 +6,100 @@ import ReaderSession from './ReaderSession.vue'
 import { cloudTtsConfig, content, deferred, position, reading, response } from '../../test/fixtures'
 import { updateLocal } from '../../reader/localProgress'
 
+it.each(['success', 'stop', 'pause', 'back', 'manual', 'hidden', 'auth', 'disabled', 'error', 'partial'] as const)(
+  'guards an automatic chapter handoff when the next chapter is %s',
+  async scenario => {
+    class Utterance { onend?: () => void; constructor(public text: string) {} }
+    const speak = vi.fn<(utterance: Utterance) => void>()
+    vi.stubGlobal('SpeechSynthesisUtterance', Utterance)
+    vi.stubGlobal('speechSynthesis', {
+      speak, cancel: vi.fn(), resume: vi.fn(), pause: vi.fn(),
+      getVoices: () => [{ voiceURI: 'zh-test', name: '普通话', lang: 'zh-CN' }],
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const index = ['success', 'stop', 'pause', 'back', 'manual', 'hidden', 'auth', 'disabled', 'error', 'partial'].indexOf(scenario)
+    const bookId = 421 + index
+    if (scenario === 'disabled') localStorage.setItem('library.reader.preferences.v1', JSON.stringify({ autoNextChapter: false }))
+    const requestedSecond = vi.fn()
+    const second = deferred<Response>()
+    function chapterState(chapter: number, partial = false) {
+      const original = reading(chapter)
+      const book = { ...original.book, id: bookId }
+      return { ...original, book, content: { ...content(chapter, `第${chapter}章正文`), book, blockStart: partial ? 10 : 0 },
+        next: chapter === 1 ? original.next : null }
+    }
+    vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+      if (path.endsWith('/tts/config')) return response({ enabled: false })
+      if (options?.method === 'PUT') return response({ progress: { ...JSON.parse(String(options.body)), revision: 1, updatedAt: 124 } })
+      if (path.includes('chapter=2')) {
+        requestedSecond()
+        return second.promise
+      }
+      return response(chapterState(path.includes('chapter=3') ? 3 : 1))
+    }))
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/read/:id', component: ReaderSession, props: route => ({ bookId: Number(route.params.id) }) },
+      { path: '/book/:id', component: { render: () => null } },
+    ] })
+    await router.push(`/read/${bookId}?c=1`)
+    const wrapper = mount(defineComponent({ setup: () => () => h(RouterView) }), { global: { plugins: [router] } })
+    try {
+      await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
+      await wrapper.findAll('button').find(button => button.text() === '朗读')!.trigger('click')
+      const play = wrapper.get('dialog button.primary')
+      await vi.waitFor(() => expect(play.attributes('disabled')).toBeUndefined())
+      await play.trigger('click')
+      await wrapper.get('button[aria-label="关闭"]').trigger('click')
+      expect(speak.mock.lastCall?.[0].text).toBe('第1章正文')
+      speak.mock.lastCall?.[0].onend?.()
+      if (scenario === 'disabled') {
+        await flushPromises()
+        expect(router.currentRoute.value.query.c).toBe('1')
+        expect(speak).toHaveBeenCalledOnce()
+        return
+      }
+      await vi.waitFor(() => expect(router.currentRoute.value.query.c).toBe('2'))
+      await vi.waitFor(() => expect(requestedSecond).toHaveBeenCalled())
+      expect(speak).toHaveBeenCalledOnce()
+      if (scenario === 'stop') await wrapper.get('.tts-mini button[aria-label="停止"]').trigger('click')
+      if (scenario === 'pause') await wrapper.get('.tts-mini button[aria-label="暂停加载"]').trigger('click')
+      if (scenario === 'back') {
+        router.back()
+        await vi.waitFor(() => expect(router.currentRoute.value.query.c).toBe('1'))
+      }
+      if (scenario === 'manual') {
+        await router.push(`/read/${bookId}?c=3`)
+        await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 3 章'))
+      }
+      if (scenario === 'hidden') {
+        hidden.mockReturnValue(true)
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      if (scenario === 'auth') window.dispatchEvent(new Event('library:auth-lost'))
+      second.resolve(scenario === 'error'
+        ? response({ error: { message: '章节读取失败' } }, 503)
+        : response(chapterState(2, scenario === 'partial')))
+      if (scenario === 'success') {
+        await vi.waitFor(() => expect(speak.mock.calls.map(([utterance]) => utterance.text)).toEqual(['第1章正文', '第2章正文']))
+        await flushPromises()
+        expect(speak).toHaveBeenCalledTimes(2)
+      } else {
+        if (scenario === 'error') await vi.waitFor(() => expect(wrapper.text()).toContain('章节读取失败'))
+        if (['pause', 'stop', 'hidden', 'partial'].includes(scenario)) {
+          await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))
+        }
+        await flushPromises()
+        expect(speak).toHaveBeenCalledOnce()
+      }
+      expect(wrapper.text()).not.toMatch(/进度已恢复|进度已同步|等待同步/)
+    } finally {
+      wrapper.unmount()
+      await updateLocal(bookId, () => {})
+    }
+  },
+)
+
 async function expectQuietRestore(wrapper: VueWrapper) {
   expect(wrapper.find('.reader-toolbar [role="status"]').exists()).toBe(false)
   expect(wrapper.text()).not.toMatch(/进度已恢复|进度已同步|等待同步|尚未同步/)
@@ -102,19 +196,19 @@ it.each(['browser', 'google'] as const)('starts %s speech at the first paragraph
   try {
     await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 1 章'))
     await wrapper.findAll('button').find(button => button.text() === '朗读')!.trigger('click')
-    await wrapper.findAll('button').find(button => button.text() === '下一段')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === (engine === 'google' ? '下一批' : '下一段'))!.trigger('click')
     if (engine === 'google') {
       await vi.waitFor(() => expect(audio.play).toHaveBeenCalledTimes(1))
       expect(synthesized).toEqual([secondParagraph])
       audio.onended?.()
       await vi.waitFor(() => expect(audio.play).toHaveBeenCalledTimes(2))
-      expect(synthesized.slice(0, 2)).toEqual([secondParagraph, '新块开头'])
+      expect(synthesized.slice(0, 2)).toEqual([secondParagraph, newText])
     } else {
       expect(speak.mock.lastCall?.[0].text).toBe(secondParagraph)
       speak.mock.lastCall?.[0].onend?.()
       await vi.waitFor(() => expect(speak.mock.lastCall?.[0].text).toBe('新块开头'))
     }
-    expect(wrapper.text()).toContain('第 1 / 5 段')
+    expect(wrapper.text()).toContain(engine === 'google' ? '第 1 / 1 批' : '第 1 / 5 段')
   } finally {
     wrapper.unmount()
     await vi.waitFor(async () => {
@@ -197,10 +291,10 @@ it('supports chapter-end navigation, immersive chrome toggling, and shelf toggli
     await shelf().trigger('click')
     await vi.waitFor(() => expect(shelf().text()).toContain('已在书架'))
 
-    await wrapper.get('.reader-scroll').trigger('click')
-    expect(wrapper.find('.reader-toolbar').exists()).toBe(false)
-    await wrapper.get('.reader-scroll').trigger('click')
-    expect(wrapper.find('.reader-toolbar').exists()).toBe(true)
+    await wrapper.get('.reader-paper').trigger('click')
+    expect(wrapper.get('.reader-toolbar').attributes('inert')).toBeDefined()
+    await wrapper.get('.reader-paper').trigger('click')
+    expect(wrapper.get('.reader-toolbar').attributes('inert')).toBeUndefined()
 
     await wrapper.get('.reader-end-nav button.primary').trigger('click')
     await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('第 2 章'))

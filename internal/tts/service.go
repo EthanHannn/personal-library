@@ -27,13 +27,21 @@ var (
 	ErrUpstream            = errors.New("speech provider unavailable")
 )
 
-const maxResponseBytes = 4 << 20
+const (
+	maxResponseBytes = 4 << 20
+	maxFlights       = 4
+)
+
+type flightWaiter struct{ ctx context.Context }
 
 type flight struct {
-	done  chan struct{}
-	audio []byte
-	hit   bool
-	err   error
+	done          chan struct{}
+	waiters       int
+	clients       map[*flightWaiter]struct{}
+	cancelPreSend context.CancelFunc
+	audio         []byte
+	hit           bool
+	err           error
 }
 
 type Service struct {
@@ -48,6 +56,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	flights   map[string]*flight
+	inFlight  int
 	workers   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -59,7 +68,7 @@ type Service struct {
 
 func New(ctx context.Context, db *storage.Database, cfg Config, cachePath string) (*Service, error) {
 	cfg.Enabled = cfg.APIKey != ""
-	s := &Service{cfg: cfg, db: db, now: time.Now, timeout: 15 * time.Second}
+	s := &Service{cfg: cfg, db: db, now: time.Now, timeout: 25 * time.Second}
 	if !s.Enabled() {
 		return s, nil
 	}
@@ -116,7 +125,7 @@ func (s *Service) Close() error {
 	return s.closeErr
 }
 
-func (s *Service) Synthesize(ctx context.Context, text, voiceID string) ([]byte, bool, error) {
+func (s *Service) Synthesize(ctx context.Context, text, voiceID string, styleIDs ...string) ([]byte, bool, error) {
 	if !s.Enabled() {
 		return nil, false, ErrDisabled
 	}
@@ -132,7 +141,19 @@ func (s *Service) Synthesize(ctx context.Context, text, voiceID string) ([]byte,
 	if !ok {
 		return nil, false, ErrInvalidRequest
 	}
-	key := cacheKey(voice.ID, text)
+	var styleID string
+	if len(styleIDs) > 1 {
+		return nil, false, ErrInvalidRequest
+	}
+	if len(styleIDs) == 1 {
+		styleID = styleIDs[0]
+	}
+	style, ok := findStyle(styleID)
+	if !ok {
+		return nil, false, ErrInvalidRequest
+	}
+	key := styledCacheKey(voice, style, text)
+	client := &flightWaiter{ctx: ctx}
 
 	s.mu.Lock()
 	if err := ctx.Err(); err != nil {
@@ -149,35 +170,61 @@ func (s *Service) Synthesize(ctx context.Context, text, voiceID string) ([]byte,
 	}
 	call := s.flights[key]
 	if call == nil {
-		call = &flight{done: make(chan struct{})}
+		if s.inFlight >= maxFlights {
+			s.mu.Unlock()
+			return nil, false, ErrBusy
+		}
+		taskCtx, cancel := context.WithTimeout(s.ctx, s.timeout)
+		call = &flight{
+			done: make(chan struct{}), clients: make(map[*flightWaiter]struct{}), cancelPreSend: cancel,
+		}
 		s.flights[key] = call
+		s.inFlight++
 		s.workers.Add(1)
 		go func() {
 			defer s.workers.Done()
-			call.audio, call.hit, call.err = s.synthesize(key, text, voice, chars)
+			defer cancel()
+			call.audio, call.hit, call.err = s.synthesize(taskCtx, call, key, text, voice, style, chars)
 			s.mu.Lock()
-			delete(s.flights, key)
+			if s.flights[key] == call {
+				delete(s.flights, key)
+			}
+			s.inFlight--
 			close(call.done)
 			s.mu.Unlock()
 		}()
 	}
+	call.clients[client] = struct{}{}
+	call.waiters++
 	s.mu.Unlock()
 
 	select {
 	case <-ctx.Done():
+		s.mu.Lock()
+		delete(call.clients, client)
+		call.waiters--
+		if call.waiters == 0 && call.cancelPreSend != nil && s.flights[key] == call {
+			call.cancelPreSend()
+			delete(s.flights, key)
+		}
+		s.mu.Unlock()
 		return nil, false, ctx.Err()
 	case <-call.done:
 		return call.audio, call.hit, call.err
 	}
 }
 
-func (s *Service) synthesize(key, text string, voice Voice, chars int64) ([]byte, bool, error) {
-	if audio := s.cache.read(key); audio != nil {
-		return audio, true, nil
+// 即使等待方还未被调度到取消分支，也跳过已经取消的请求。
+func (f *flight) hasLiveWaiter() bool {
+	for client := range f.clients {
+		if client.ctx.Err() == nil {
+			return true
+		}
 	}
-	// 共享任务有独立的时限，单个客户端离开不会取消其他等待者。
-	ctx, cancel := context.WithTimeout(s.ctx, s.timeout)
-	defer cancel()
+	return false
+}
+
+func (s *Service) synthesize(ctx context.Context, call *flight, key, text string, voice Voice, style Style, chars int64) ([]byte, bool, error) {
 	select {
 	case s.slot <- struct{}{}:
 		defer func() { <-s.slot }()
@@ -187,7 +234,13 @@ func (s *Service) synthesize(key, text string, voice Voice, chars int64) ([]byte
 	if ctx.Err() != nil {
 		return nil, false, ErrBusy
 	}
-	if !s.takeToken(time.Now()) {
+	if audio := s.cache.read(key); audio != nil {
+		return audio, true, nil
+	}
+	s.mu.Lock()
+	allowed := ctx.Err() == nil && call.hasLiveWaiter() && s.takeToken(time.Now())
+	s.mu.Unlock()
+	if !allowed {
 		return nil, false, ErrBusy
 	}
 	now := s.now()
@@ -195,14 +248,14 @@ func (s *Service) synthesize(key, text string, voice Voice, chars int64) ([]byte
 		return nil, false, ErrQuotaExceeded
 	}
 	periods := periodsAt(now)
-	cost := chars * voice.MicroUSDPerChar
+	cost := max(chars*voice.MicroUSDPerChar, voice.minReserveMicroUSD)
 	if err := s.reserve(ctx, now, periods, chars, cost); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = ErrUpstreamTimeout
 		}
 		return nil, false, err
 	}
-	audio, attempted, err := s.request(ctx, text, voice)
+	audio, attempted, err := s.request(ctx, call, text, voice, style)
 	if !attempted {
 		s.refund(periods, chars, cost)
 	}
@@ -213,6 +266,7 @@ func (s *Service) synthesize(key, text string, voice Voice, chars int64) ([]byte
 	return audio, false, nil
 }
 
+// 调用方持有 s.mu。
 func (s *Service) takeToken(now time.Time) bool {
 	s.tokens = min(6, s.tokens+now.Sub(s.refilled).Seconds()/2)
 	s.refilled = now
@@ -223,11 +277,15 @@ func (s *Service) takeToken(now time.Time) bool {
 	return true
 }
 
-func (s *Service) request(ctx context.Context, text string, voice Voice) ([]byte, bool, error) {
-	body, err := json.Marshal(map[string]any{
-		"input":       map[string]string{"text": text},
-		"voice":       map[string]string{"languageCode": voice.Lang, "name": voice.ID},
-		"audioConfig": map[string]string{"audioEncoding": "MP3"},
+func (s *Service) request(ctx context.Context, call *flight, text string, voice Voice, style Style) ([]byte, bool, error) {
+	input := map[string]string{"text": text}
+	selection := map[string]string{"languageCode": voice.Lang, "name": voice.upstreamName}
+	if voice.modelName != "" {
+		input["prompt"] = style.prompt
+		selection["modelName"] = voice.modelName
+	}
+	body, err := json.Marshal(map[string]map[string]string{
+		"input": input, "voice": selection, "audioConfig": {"audioEncoding": "MP3"},
 	})
 	if err != nil {
 		return nil, false, ErrUpstream
@@ -238,7 +296,15 @@ func (s *Service) request(ctx context.Context, text string, voice Voice) ([]byte
 	}
 	req.Header.Set("X-Goog-Api-Key", s.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
-	if err := ctx.Err(); err != nil {
+	s.mu.Lock()
+	err = ctx.Err()
+	sent := err == nil && call.hasLiveWaiter()
+	if sent {
+		// 从此处交给传输层，等待方离开时保留共享任务与预扣。
+		call.cancelPreSend = nil
+	}
+	s.mu.Unlock()
+	if !sent {
 		return nil, false, upstreamError(err)
 	}
 	response, err := s.client.Do(req)
@@ -259,7 +325,8 @@ func (s *Service) request(ctx context.Context, text string, voice Voice) ([]byte
 	var result struct {
 		Audio string `json:"audioContent"`
 	}
-	if len(data) > maxResponseBytes || json.Unmarshal(data, &result) != nil {
+	if len(data) > maxResponseBytes || json.Unmarshal(data, &result) != nil ||
+		base64.StdEncoding.DecodedLen(len(result.Audio)) > maxAudioBytes {
 		return nil, true, ErrUpstream
 	}
 	audio, err := base64.StdEncoding.DecodeString(result.Audio)

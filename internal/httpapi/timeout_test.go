@@ -21,7 +21,7 @@ func TestRequestBudgets(t *testing.T) {
 		{"GET", "/api/v1/books/42/cover", "", 5 * time.Second},
 		{"POST", "/api/v1/books/42/other/cover", "application/json", 5 * time.Second},
 		{"POST", "/api/v1/manage/jobs", "application/json", 5 * time.Second},
-		{"POST", "/api/v1/tts/synthesize", "application/json", 20 * time.Second},
+		{"POST", "/api/v1/tts/synthesize", "application/json", 30 * time.Second},
 		{"GET", "/api/v1/tts/config", "", 5 * time.Second},
 		{"GET", "/api/v1/me", "", 5 * time.Second},
 	} {

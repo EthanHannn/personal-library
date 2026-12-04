@@ -33,7 +33,7 @@ func (a ttsAPI) config(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a ttsAPI) synthesize(w http.ResponseWriter, r *http.Request) {
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(25 * time.Second))
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(35 * time.Second))
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ttsBodyLimit))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
@@ -47,6 +47,7 @@ func (a ttsAPI) synthesize(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Text  string `json:"text"`
 		Voice string `json:"voice"`
+		Style string `json:"style"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -54,7 +55,7 @@ func (a ttsAPI) synthesize(w http.ResponseWriter, r *http.Request) {
 		invalidTTS(w)
 		return
 	}
-	audio, hit, err := a.service.Synthesize(r.Context(), input.Text, input.Voice)
+	audio, hit, err := a.service.Synthesize(r.Context(), input.Text, input.Voice, input.Style)
 	if err != nil {
 		switch {
 		case errors.Is(err, tts.ErrInvalidRequest):
@@ -87,5 +88,5 @@ func (a ttsAPI) synthesize(w http.ResponseWriter, r *http.Request) {
 }
 
 func invalidTTS(w http.ResponseWriter) {
-	gateway.Error(w, 400, "invalid_tts_request", "朗读正文或音色无效")
+	gateway.Error(w, 400, "invalid_tts_request", "朗读正文、音色或风格无效")
 }

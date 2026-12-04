@@ -53,6 +53,17 @@ func cacheKey(voiceID, text string) string {
 	return hex.EncodeToString(sum[:]) + ".mp3"
 }
 
+func styledCacheKey(voice Voice, style Style, text string) string {
+	if voice.modelName == "" {
+		return cacheKey(voice.ID, text)
+	}
+	fingerprint := sha256.Sum256([]byte(style.prompt))
+	sum := sha256.Sum256([]byte(strings.Join([]string{
+		"v2", "mp3", voice.ID, voice.modelName, style.ID, hex.EncodeToString(fingerprint[:4]), text,
+	}, "\x00")))
+	return hex.EncodeToString(sum[:]) + ".mp3"
+}
+
 func (c *diskCache) entries() ([]os.DirEntry, error) {
 	dir, err := c.root.Open(".")
 	if err != nil {

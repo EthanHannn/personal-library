@@ -1,33 +1,73 @@
 <script setup lang="ts">
 import { themes } from '../../reader/themes'
 import type { Preferences } from '../../reader/themes'
+import ReaderSwitch from './ReaderSwitch.vue'
+
 const props = defineProps<{ preferences: Preferences; warning: string }>()
 const emit = defineEmits<{ update: [value: Preferences] }>()
+const fonts = { serif: '书卷衬线', sans: '清爽无衬线' } as const
+const spacing = { compact: '紧凑', normal: '适中', relaxed: '宽松' } as const
+const widths = { narrow: '窄版', medium: '标准', wide: '宽版' } as const
+
 function update(part: Partial<Preferences>) { emit('update', { ...props.preferences, ...part }) }
+function resize(delta: number) { update({ fontSize: Math.max(14, Math.min(30, props.preferences.fontSize + delta)) }) }
 </script>
 
 <template>
-  <fieldset class="work-field">
-    <legend>搬砖模式</legend>
-    <label class="work-toggle">
-      <span class="work-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="5" fill="#185abd"/><path d="M7 9h4l2.4 8.6L16 9h3.6l2.6 8.6L24.6 9H29l-4.4 14h-3.9l-2.5-8-2.5 8h-3.9z" fill="#fff"/></svg></span>
-      <span class="work-copy"><strong>Word 文档外观</strong><small>阅读页伪装成 Word 文档，按 Esc 或右上角 × 退出。开启后忽略阅读底色。</small></span>
-      <input type="checkbox" aria-label="搬砖模式" :checked="preferences.workMode" @change="update({ workMode: ($event.target as HTMLInputElement).checked })">
-    </label>
-  </fieldset>
-  <fieldset class="theme-field"><legend>阅读底色</legend><div class="theme-grid"><button v-for="theme in themes" :key="theme.id" class="theme-swatch" :style="{ backgroundColor: theme.paper, color: theme.text, borderColor: theme.accent }" :aria-pressed="preferences.theme === theme.id" @click="update({ theme: theme.id })"><span>{{ theme.name }}</span><span aria-hidden="true">{{ preferences.theme === theme.id ? '✓' : '书' }}</span></button></div></fieldset>
-  <label class="setting-label" for="reader-font">字号 <output>{{ preferences.fontSize }}</output></label><input id="reader-font" type="range" min="14" max="30" step="1" :value="preferences.fontSize" @input="update({ fontSize: Number(($event.target as HTMLInputElement).value) })">
-  <label class="setting-check"><input type="checkbox" :checked="preferences.colorize" @change="update({ colorize: ($event.target as HTMLInputElement).checked })">彩色正文</label>
-  <p class="reader-muted">为对白、注释、数字和英文区分颜色。</p><p v-if="warning" role="status">{{ warning }}</p>
+  <section class="reader-settings" aria-label="阅读偏好">
+    <div class="reader-setting-card">
+      <h3>阅读主题</h3>
+      <div class="theme-grid" role="group" aria-label="阅读主题">
+        <button v-for="theme in themes" :key="theme.id" type="button" class="theme-swatch"
+          :style="{ backgroundColor: theme.paper, color: theme.text, borderColor: theme.accent }"
+          :aria-pressed="preferences.theme === theme.id" @click="update({ theme: theme.id })">
+          <span aria-hidden="true" :style="{ backgroundColor: theme.accent }" />{{ theme.name }}
+        </button>
+      </div>
+    </div>
+    <div class="reader-setting-card">
+      <h3>字体与排版</h3>
+      <div class="setting-label"><label for="reader-font">字号</label><output for="reader-font">{{ preferences.fontSize }}</output></div>
+      <div class="font-scale">
+        <button type="button" class="reader-button" aria-label="缩小字号" :disabled="preferences.fontSize <= 14" @click="resize(-1)">A−</button>
+        <input id="reader-font" type="range" min="14" max="30" step="1" :value="preferences.fontSize" @input="update({ fontSize: Number(($event.target as HTMLInputElement).value) })">
+        <button type="button" class="reader-button" aria-label="增大字号" :disabled="preferences.fontSize >= 30" @click="resize(1)">A+</button>
+      </div>
+      <div class="setting-label">字体</div>
+      <div class="reader-segments" role="group" aria-label="字体">
+        <button v-for="(name, value) in fonts" :key="value" type="button" :aria-pressed="preferences.fontFamily === value" @click="update({ fontFamily: value })">{{ name }}</button>
+      </div>
+      <div class="setting-label">行距</div>
+      <div class="reader-segments" role="group" aria-label="行距">
+        <button v-for="(name, value) in spacing" :key="value" type="button" :aria-pressed="preferences.lineHeight === value" @click="update({ lineHeight: value })">{{ name }}</button>
+      </div>
+      <div class="page-width">
+        <div class="setting-label">页宽</div>
+        <div class="reader-segments" role="group" aria-label="页宽">
+          <button v-for="(name, value) in widths" :key="value" type="button" :aria-pressed="preferences.pageWidth === value" @click="update({ pageWidth: value })">{{ name }}</button>
+        </div>
+      </div>
+    </div>
+    <div class="reader-setting-card">
+      <h3>阅读辅助</h3>
+      <ReaderSwitch label="彩色正文" :checked="preferences.colorize" @change="update({ colorize: $event })" />
+      <ReaderSwitch label="搬砖模式" description="Word 文档外观 · 按 Esc 退出" :checked="preferences.workMode" @change="update({ workMode: $event })" />
+    </div>
+    <p v-if="warning" class="reader-muted" role="status">{{ warning }}</p>
+    <slot />
+  </section>
 </template>
 
 <style scoped>
-.work-field { border: 0; padding: 0; margin: 0 0 26px; }.work-field legend { margin-bottom: 12px; }
-.work-toggle { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--reader-border); border-radius: 10px; background: var(--reader-soft); cursor: pointer; }
-.work-mark { flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; }.work-mark svg { width: 30px; height: 30px; border-radius: 6px; box-shadow: 0 1px 3px #0002; }
-.work-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }.work-copy strong { font-size: 14px; }.work-copy small { color: var(--reader-muted); font-size: 12px; line-height: 1.55; }
-.work-toggle input { flex: 0 0 auto; width: 20px; height: 20px; accent-color: var(--reader-accent); }
-.theme-field { border: 0; padding: 0; margin: 0 0 28px; }.theme-field legend { margin-bottom: 12px; }.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.theme-swatch { display: flex; justify-content: space-between; min-height: 64px; align-items: center; padding: 12px; border: 1px solid; border-radius: 8px; font-family: var(--serif); }.theme-swatch[aria-pressed=true] { outline: 2px solid var(--reader-accent); outline-offset: 2px; }
-.setting-label { display: flex; justify-content: space-between; }.setting-check { display: flex; align-items: center; gap: 12px; margin-top: 24px; }input[type=range] { width: 100%; margin-top: 12px; accent-color: var(--reader-accent); }
+.reader-settings { display: grid; gap: 12px; }
+.theme-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.theme-swatch { display: grid; place-items: center; gap: 4px; min-height: 45px; min-width: 0; padding: 4px 0; border: 1px solid; border-radius: 7px; font: 12px var(--serif); }
+.theme-swatch span { width: 11px; height: 6px; border-radius: 2px; }
+.theme-swatch[aria-pressed=true] { outline: 2px solid var(--reader-accent); outline-offset: 1px; font-weight: 700; }
+.setting-label { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 5px; font-size: 13px; }
+.setting-label output { padding: 2px 8px; border-radius: 999px; background: var(--reader-soft); color: var(--reader-title); font-variant-numeric: tabular-nums; }
+.font-scale { display: flex; align-items: center; gap: 9px; }
+.font-scale input { min-width: 0; flex: 1; accent-color: var(--reader-accent); }
+.font-scale .reader-button { min-height: 34px; padding: 4px 8px; }
+@media (max-width: 600px) { .page-width { display: none; } }
 </style>

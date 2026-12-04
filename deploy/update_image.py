@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover - Windows unit tests
 
 ROOT = Path("/opt/personal-library")
 NAME = "personal-library"
-OLD_REVISION = "133c09e846e9ff678e9371dd98c49043ac7a3d7e"
+OLD_REVISION = "0a2e5dc5a4816c5f0a279e6452b233f7d1de3d17"
 ENV = {
     "PORTAL_ALLOWED_USER": "owner",
     "LIBRARY_PUBLIC_URL": "https://library.private.xuexikuaile.fun",

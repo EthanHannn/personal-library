@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { Position } from '../../api'
 import { positionAt } from '../../reader/text'
 import type { Paragraph } from '../../reader/text'
+import { lineHeights, pageWidths } from '../../reader/themes'
+import type { Preferences } from '../../reader/themes'
 
-const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlight: number; hasMore: boolean; startsMidChapter?: boolean; loading: boolean; previous?: number | null; next?: number | null; blocked?: boolean }>()
+const props = defineProps<{ paragraphs: Paragraph[]; title: string; heading?: string; documentTitle?: string; documentMeta?: string; variant?: 'reader' | 'work'; fontSize: number; colorize: boolean; highlightRange: { start: number; end: number } | null; lineHeight?: Preferences['lineHeight']; pageWidth?: Preferences['pageWidth']; fontFamily?: Preferences['fontFamily']; hasMore: boolean; startsMidChapter?: boolean; loading: boolean; previous?: number | null; next?: number | null; blocked?: boolean }>()
 const emit = defineEmits<{ position: [position: Position]; more: []; visible: [index: number]; navigate: [chapter: number]; 'restart-chapter': []; 'toggle-chrome': [] }>()
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
 const restoring = shallowRef(false)
@@ -16,10 +18,14 @@ const headingParagraph = computed(() => {
 const bodyParagraphs = computed(() => props.paragraphs.map((paragraph, index) => ({ paragraph, index })).filter(({ index }) => index !== 0 || !headingParagraph.value))
 let timer = 0
 let nodes: HTMLElement[] = []
-watch(() => props.paragraphs, async () => {
-  await nextTick()
+let restoreRevision = 0
+let pointerStart: { x: number; y: number } | null = null
+let dragged = false
+function collectNodes() {
   nodes = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-paragraph]') ?? [])
-}, { flush: 'post' })
+}
+onMounted(collectNodes)
+watch(() => props.paragraphs, collectNodes, { flush: 'post' })
 
 function visibleIndex() {
   const top = (scroller.value?.getBoundingClientRect().top ?? 0) + 24
@@ -35,8 +41,7 @@ function capture(): Position | null {
   const top = scroller.value.getBoundingClientRect().top + 24
   let character = 0
   if (node.getBoundingClientRect().top < top) {
-    // Geometry also works underneath an open settings dialog, unlike hit
-    // testing, which would see the dialog instead of the text beneath it.
+    // 设置抽屉开启时，仍以底下正文的文字几何位置定位。
     let low = 0; let high = Array.from(p.text).length
     while (low < high) {
       const middle = Math.floor((low + high) / 2)
@@ -51,6 +56,7 @@ function capture(): Position | null {
 }
 
 function report() {
+  if (restoring.value) return
   clearTimeout(timer)
   timer = window.setTimeout(() => {
     if (restoring.value) return
@@ -78,9 +84,11 @@ function point(node: HTMLElement, character: number): Range | null {
 }
 
 async function restore(position: Position | null): Promise<boolean> {
+  const revision = ++restoreRevision
   restoring.value = true; clearTimeout(timer)
   await nextTick()
-  nodes = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-paragraph]') ?? [])
+  if (revision !== restoreRevision) return false
+  collectNodes()
   let index = 0; let character = 0
   if (position?.anchor) {
     index = props.paragraphs.findIndex(p => p.block.blockToken === position.anchor!.block && p.start === position.anchor!.paragraph)
@@ -102,23 +110,59 @@ async function restore(position: Position | null): Promise<boolean> {
     }
   }
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  restoring.value = false
+  if (revision === restoreRevision) restoring.value = false
   return true
 }
 
 function follow(index: number) {
   const node = nodes[index]
-  if (!node || !scroller.value) return
-  scroller.value.scrollTop += node.getBoundingClientRect().top - scroller.value.getBoundingClientRect().top - 24
-  report()
+  const container = scroller.value
+  if (!node || !container || restoring.value) return
+  const bounds = container.getBoundingClientRect()
+  let top = bounds.top
+  let bottom = bounds.bottom
+  const overlays = container.closest('.reader-session')?.querySelectorAll<HTMLElement>('[data-reader-cover]:not([inert])')
+  for (const overlay of overlays ?? []) {
+    if (!overlay.getClientRects().length) continue
+    const rect = overlay.getBoundingClientRect()
+    if (overlay.dataset.readerCover === 'top') top = Math.max(top, rect.bottom)
+    else bottom = Math.min(bottom, rect.top)
+  }
+  top += 24
+  bottom -= 24
+  if (bottom <= top) return
+  const rect = node.getBoundingClientRect()
+  if (rect.top >= top && (rect.bottom <= bottom || rect.height > bottom - top) && rect.top < bottom) return
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  container.scrollTo({ top: container.scrollTop + rect.top - top, behavior })
+}
+
+function pointerDown(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0) return
+  pointerStart = { x: event.clientX, y: event.clientY }
+  dragged = false
+}
+
+function pointerMove(event: PointerEvent) {
+  if (pointerStart && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 6) dragged = true
+}
+
+function pointerUp(event: PointerEvent) {
+  pointerMove(event)
+  pointerStart = null
 }
 
 function onCanvasClick(event: MouseEvent) {
-  if (props.variant === 'work') return
-  if (window.getSelection?.()?.toString()) return
+  if (props.variant === 'work' || dragged || window.getSelection?.()?.toString()) return
   const target = event.target
-  if (target instanceof Element && target.closest('button, a, input, select, textarea, label, summary')) return
+  if (!(target instanceof Element) || !target.closest('.reader-paper') ||
+    target.closest('button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="link"]')) return
   emit('toggle-chrome')
+}
+
+function highlighted(index: number) {
+  const range = props.highlightRange
+  return !!range && index >= range.start && index <= range.end
 }
 
 defineExpose({ capture, restore, follow })
@@ -126,19 +170,20 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div ref="scroller" class="reader-scroll" :class="{ 'work-canvas': variant === 'work' }" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report" @click="onCanvasClick">
-    <article class="reader-paper" :class="{ colorized: colorize && variant !== 'work', 'work-page': variant === 'work' }" :style="{ fontSize: `${paperFontSize}px` }">
+  <div ref="scroller" class="reader-scroll" :class="{ 'work-canvas': variant === 'work' }" role="region" tabindex="0" aria-label="小说正文" @scroll.passive="report" @pointerdown="pointerDown" @pointermove.passive="pointerMove" @pointerup="pointerUp" @pointercancel="pointerStart = null; dragged = true" @click="onCanvasClick">
+    <article class="reader-paper" :class="{ colorized: colorize && variant !== 'work', 'work-page': variant === 'work' }" :style="{ fontSize: `${paperFontSize}px`, '--paper-width': `${pageWidths[pageWidth ?? 'medium']}px`,
+      '--paper-line-height': lineHeights[lineHeight ?? 'normal'], '--paper-font': fontFamily === 'sans' ? 'var(--sans)' : 'var(--serif)' }">
       <div v-if="variant === 'work'" class="work-doc-head">
         <p class="work-doc-kicker">综合管理部 · 内部资料</p>
         <div class="work-doc-title">{{ documentTitle }}</div>
         <p class="work-doc-meta">{{ documentMeta }}</p>
       </div>
-      <header class="reader-chapter-heading" :class="{ 'work-section-heading': variant === 'work' }"><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlight === 0 }">{{ heading ?? title }}</h1></header>
+      <header class="reader-chapter-heading" :class="{ 'work-section-heading': variant === 'work' }"><h1 class="reader-chapter-title" :data-paragraph="headingParagraph?.id" :class="{ speaking: !!headingParagraph && highlighted(0) }">{{ heading ?? title }}</h1></header>
       <div v-if="startsMidChapter" class="reader-block-start">
         <span class="reader-muted">已定位到本章后段内容</span>
         <button type="button" class="reader-button" :disabled="loading || blocked" @click="emit('restart-chapter')">从本章开头阅读</button>
       </div>
-      <p v-for="{ paragraph, index } in bodyParagraphs" :key="paragraph.id" :data-paragraph="paragraph.id" class="reader-paragraph" :class="{ speaking: highlight === index }">
+      <p v-for="{ paragraph, index } in bodyParagraphs" :key="paragraph.id" :data-paragraph="paragraph.id" class="reader-paragraph" :class="{ speaking: highlighted(index) }">
         <span v-for="(token, tokenIndex) in paragraph.tokens" :key="tokenIndex" :class="`token-${token.kind}`">{{ token.text }}</span>
       </p>
       <div class="reader-block-end">
@@ -157,7 +202,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <style scoped>
 .reader-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--reader-border) var(--reader-shell); }
-.reader-paper { max-width: 820px; min-height: 100%; margin: auto; padding: 48px 54px 80px; background: var(--reader-paper); font-family: var(--serif); line-height: 2; }
+.reader-paper { max-width: var(--paper-width, 820px); min-height: 100%; margin: auto; padding: calc(var(--reader-top-extent) + 48px) 54px calc(var(--reader-bottom-extent) + 100px); background: var(--reader-paper); font-family: var(--paper-font, var(--serif)); line-height: var(--paper-line-height, 2); }
 .reader-chapter-heading { border-bottom: 1px solid var(--reader-border); padding-bottom: 20px; margin-bottom: 32px; }
 .reader-chapter-title { color: var(--reader-title); font-size: 1.5em; }
 .reader-block-start { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: -12px 0 24px; padding: 10px 14px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-soft); font: 13px var(--sans); }
@@ -183,5 +228,5 @@ onBeforeUnmount(() => clearTimeout(timer))
 .work-page .reader-block-end { margin-top: 34px; color: #9a9a9a; font: 12px 'Microsoft YaHei', sans-serif; }
 .work-page .reader-block-end .reader-button { min-height: 32px; padding: 4px 14px; border-color: #d5d5d5; background: #f4f4f4; color: #555; font: 12px 'Microsoft YaHei', sans-serif; }
 @media (max-width: 760px) { .reader-scroll.work-canvas { padding: 14px 8px 40px; } .reader-paper.work-page { min-height: 0; padding: 44px 28px 60px; } .work-doc-title { font-size: 20px; } }
-@media (max-width: 600px) { .reader-paper { padding: 30px 22px 60px; } }
+@media (max-width: 600px) { .reader-paper:not(.work-page) { padding-top: calc(var(--reader-top-extent) + 30px); padding-inline: 22px; } }
 </style>

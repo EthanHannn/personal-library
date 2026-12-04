@@ -15,6 +15,8 @@ type Usage struct {
 type PublicConfig struct {
 	Enabled             bool    `json:"enabled"`
 	Voices              []Voice `json:"voices,omitempty"`
+	Styles              []Style `json:"styles,omitempty"`
+	DefaultStyle        string  `json:"defaultStyle,omitempty"`
 	DefaultVoice        string  `json:"defaultVoice,omitempty"`
 	DailyCharLimit      *int64  `json:"dailyCharLimit,omitempty"`
 	MonthlyCharLimit    *int64  `json:"monthlyCharLimit,omitempty"`
@@ -37,6 +39,7 @@ func (s *Service) PublicConfig(ctx context.Context) (PublicConfig, error) {
 	limits := s.cfg
 	cfg := PublicConfig{
 		Enabled: true, Voices: append([]Voice(nil), voices...), DefaultVoice: s.cfg.DefaultVoice,
+		Styles: append([]Style(nil), styles...), DefaultStyle: defaultStyle,
 		DailyCharLimit: &limits.DailyCharLimit, MonthlyCharLimit: &limits.MonthlyCharLimit,
 		TotalBudgetMicroUSD: &limits.TotalBudgetMicroUSD, Expired: &expired, Usage: &usage,
 	}

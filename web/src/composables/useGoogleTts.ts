@@ -1,167 +1,294 @@
 import { watch } from 'vue'
 import type { ShallowRef } from 'vue'
 import { requestAudio } from '../api'
+import type { SpeechBatch } from '../reader/ttsBatch'
 import type { Preferences } from '../reader/themes'
 
 export type TtsStatus = 'idle' | 'loading' | 'awaiting-gesture' | 'playing' | 'paused'
 
-interface Segment {
-  index: number
-  chunk: number
-  text: string
+export interface CloudBatch extends SpeechBatch {
   voice: string
+  style?: string
+}
+
+interface Clip {
+  key: string
+  blob: Blob
+}
+
+interface AudioSlot {
+  element: HTMLAudioElement
+  version: number
+  clip?: Clip
+  url?: string
 }
 
 interface AudioRequest {
-  segment: Segment
+  key: string
   controller: AbortController
-  result: Promise<Blob | null>
-  error?: unknown
+  result: Promise<{ clip: Clip } | { error: unknown } | null>
 }
 
-function sameSegment(a: Segment, b: Segment) {
-  return a.index === b.index && a.chunk === b.chunk && a.text === b.text && a.voice === b.voice
+function needsGesture(error: unknown) {
+  return !!error && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError'
 }
 
 export function useGoogleTts(options: {
   status: ShallowRef<TtsStatus>
   preferences: ShallowRef<Preferences>
-  nextSegment: (current: Segment) => Segment | null
-  onPlaying: (index: number) => void
-  onEnded: (segment: Segment) => void
+  ahead: (key: string) => CloudBatch[]
+  onPlaying: (batch: CloudBatch) => void
+  onEnded: (batch: CloudBatch) => void
   onError: (error: unknown) => void
 }) {
-  const { status, preferences, nextSegment, onPlaying, onEnded, onError } = options
-  let audio: HTMLAudioElement | undefined
-  let source = ''
-  let sourceSegment: Segment | undefined
-  let segment: Segment | undefined
+  const { status, preferences, ahead, onPlaying, onEnded, onError } = options
+  let active: AudioSlot | undefined
+  let standby: AudioSlot | undefined
+  let target: CloudBatch | undefined
   let pending: AudioRequest | undefined
-  let prefetched: AudioRequest | undefined
-  let attempt = 0
+  let prefetchRequest: AudioRequest | undefined
+  const ready = new Map<string, Clip>()
+  let session = 0
+  let playAttempt = 0
+  let suspended: { clip: Clip; time: number } | undefined
 
-  function applyRate() {
-    if (!audio) return
-    try {
-      audio.defaultPlaybackRate = preferences.value.rate
-      audio.playbackRate = preferences.value.rate
-      audio.preservesPitch = true
-    } catch {
-      audio.defaultPlaybackRate = 1
-      audio.playbackRate = 1
-    }
+  function createSlot(): AudioSlot {
+    const element = new Audio()
+    element.preload = 'auto'
+    return { element, version: 0 }
   }
 
-  function fetchSegment(target: Segment): AudioRequest {
+  function applyRate(element: HTMLAudioElement) {
+    element.defaultPlaybackRate = preferences.value.rate
+    element.playbackRate = preferences.value.rate
+    element.preservesPitch = true
+  }
+
+  function detach(slot?: AudioSlot) {
+    if (!slot) return
+    slot.version++
+    const { element, url } = slot
+    element.onended = null
+    element.onerror = null
+    element.onloadedmetadata = null
+    element.pause()
+    if (!url) return
+    slot.clip = undefined
+    slot.url = undefined
+    element.removeAttribute('src')
+    element.load()
+    URL.revokeObjectURL(url)
+  }
+
+  function load(slot: AudioSlot, clip: Clip) {
+    if (slot.clip === clip) return
+    detach(slot)
+    slot.url = URL.createObjectURL(clip.blob)
+    slot.clip = clip
+    slot.element.src = slot.url
+    applyRate(slot.element)
+    slot.element.load()
+    applyRate(slot.element)
+  }
+
+  function request(batch: CloudBatch): AudioRequest {
     const controller = new AbortController()
-    const request: AudioRequest = {
-      segment: target,
-      controller,
-      result: requestAudio('/api/v1/tts/synthesize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: target.text, voice: target.voice }),
-        signal: controller.signal,
-      }).then(({ blob }) => controller.signal.aborted ? null : blob).catch(error => {
-        request.error = error
-        return null
-      }),
+    const body = {
+      text: batch.text, voice: batch.voice, ...(batch.style ? { style: batch.style } : {}),
     }
-    return request
+    const result = requestAudio('/api/v1/tts/synthesize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    }).then(
+      ({ blob }) => controller.signal.aborted ? null : { clip: { key: batch.key, blob } },
+      error => controller.signal.aborted ? null : { error },
+    )
+    return { key: batch.key, controller, result }
   }
 
   function cancelPrefetch() {
-    prefetched?.controller.abort()
-    prefetched = undefined
+    prefetchRequest?.controller.abort()
+    prefetchRequest = undefined
+    ready.clear()
+    detach(standby)
   }
 
-  function prefetch(target: Segment) {
+  function prefetch() {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-    if (status.value !== 'playing' || document.hidden || connection?.saveData || prefetched) return
-    const next = nextSegment(target)
-    if (next) prefetched = fetchSegment(next)
-  }
-
-  async function play(target: Segment, element: HTMLAudioElement) {
-    const ownAttempt = ++attempt
-    status.value = 'loading'
-    try {
-      applyRate()
-      await element.play()
-      if (ownAttempt !== attempt) return
-      status.value = 'playing'
-      onPlaying(target.index)
-      prefetch(target)
-    } catch (error) {
-      if (ownAttempt !== attempt) return
-      if (error && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError') status.value = 'awaiting-gesture'
-      else onError(error)
-    }
-  }
-
-  function start(target: Segment) {
-    attempt++
-    pending?.controller.abort()
-    const next = prefetched && sameSegment(prefetched.segment, target) ? prefetched : undefined
-    if (!next) cancelPrefetch()
-    prefetched = undefined
-    segment = target
-    status.value = 'loading'
-    const request = next ?? fetchSegment(target)
-    pending = request
-    void request.result.then(blob => {
-      if (pending !== request) return
-      pending = undefined
-      if (!blob) { onError(request.error); return }
+    if (status.value !== 'playing' || !target || document.hidden || connection?.saveData) return
+    const next = ahead(target.key)
+    const first = ready.get(next[0]?.key)
+    if (first) {
       try {
-        const element = audio ??= new Audio()
-        const previous = source
-        source = URL.createObjectURL(blob)
-        element.src = source
-        sourceSegment = target
-        if (previous) URL.revokeObjectURL(previous)
-        element.onended = () => { if (segment === target) onEnded(target) }
-        element.onerror = () => { if (segment === target) onError(element.error) }
-        void play(target, element)
-      } catch (error) {
-        onError(error)
+        load(standby ??= createSlot(), first)
+      } catch {
+        // 预装失败时保留音频数据，轮到该批时仍可用活动元素播放。
+        detach(standby)
       }
+    }
+    const missing = next.find(batch => !ready.has(batch.key))
+    if (prefetchRequest || !missing) return
+    const fetch = request(missing)
+    prefetchRequest = fetch
+    void fetch.result.then(result => {
+      if (prefetchRequest !== fetch) return
+      prefetchRequest = undefined
+      if (!result || !('clip' in result)) return
+      ready.set(fetch.key, result.clip)
+      prefetch()
     })
   }
 
-  function pause() {
-    attempt++
-    cancelPrefetch()
+  async function play(batch: CloudBatch, slot: AudioSlot, fallback?: AudioSlot, time = 0) {
+    const token = session
+    const attempt = ++playAttempt
+    const version = slot.version
+    const { element, clip } = slot
+    const matches = () => token === session && attempt === playAttempt && active === slot &&
+      target?.key === batch.key && version === slot.version
+    element.onended = () => {
+      if (matches() && status.value === 'playing' && element.ended !== false) onEnded(batch)
+    }
+    element.onerror = () => {
+      if (matches() && status.value === 'playing' && element.error) onError(element.error)
+    }
+    status.value = 'loading'
+    try {
+      applyRate(element)
+      if (time > 0) {
+        try {
+          element.currentTime = time
+        } catch {
+          element.onloadedmetadata = () => {
+            if (matches()) element.currentTime = time
+          }
+        }
+      }
+      await element.play()
+      if (!matches()) return
+      if (fallback) detach(fallback)
+      status.value = 'playing'
+      onPlaying(batch)
+      prefetch()
+    } catch (error) {
+      if (!matches()) return
+      if (needsGesture(error)) {
+        if (fallback && clip) {
+          detach(slot)
+          active = fallback
+          standby = slot
+          try {
+            load(fallback, clip)
+            void play(batch, fallback)
+          } catch (cause) {
+            onError(cause)
+          }
+        } else {
+          status.value = 'awaiting-gesture'
+        }
+      } else {
+        onError(error)
+      }
+    }
+  }
+
+  function activate(batch: CloudBatch, clip: Clip) {
+    try {
+      if (standby?.clip === clip && active) {
+        const previous = active
+        active = standby
+        standby = previous
+        void play(batch, active, previous)
+      } else {
+        load(active ??= createSlot(), clip)
+        void play(batch, active)
+      }
+    } catch (error) {
+      onError(error)
+    }
+  }
+
+  function start(batch: CloudBatch) {
+    session++
+    playAttempt++
     pending?.controller.abort()
     pending = undefined
-    audio?.pause()
+    suspended = undefined
+    target = batch
+    const clip = ready.get(batch.key)
+    ready.delete(batch.key)
+    const prefetched = prefetchRequest?.key === batch.key ? prefetchRequest : undefined
+    if (prefetched) prefetchRequest = undefined
+    if (clip) {
+      activate(batch, clip)
+      return
+    }
+    status.value = 'loading'
+    const fetch = prefetched ?? request(batch)
+    pending = fetch
+    void fetch.result.then(result => {
+      if (pending !== fetch) return
+      pending = undefined
+      if (!result) return
+      if ('clip' in result) activate(batch, result.clip)
+      else onError(result.error)
+    })
+  }
+
+  function pause(releaseSource = false) {
+    playAttempt++
+    const { element, clip } = active ?? {}
+    if (element) {
+      element.onended = null
+      element.onerror = null
+      element.onloadedmetadata = null
+      element.pause()
+      if (releaseSource && clip?.key === target?.key && clip) {
+        suspended = { clip, time: element.currentTime }
+      }
+    }
+    pending?.controller.abort()
+    pending = undefined
+    cancelPrefetch()
+    if (releaseSource) detach(active)
     status.value = 'paused'
   }
 
   function resume() {
-    if (!segment) return
-    if (audio && sourceSegment === segment) void play(segment, audio)
-    else start(segment)
-  }
-
-  function clear() {
-    attempt++
-    cancelPrefetch()
-    pending?.controller.abort()
-    pending = undefined
-    segment = undefined
-    sourceSegment = undefined
-    if (audio && source) {
-      audio.onended = null
-      audio.onerror = null
-      audio.pause()
-      audio.removeAttribute('src')
-      URL.revokeObjectURL(source)
-      source = ''
-      audio.load()
+    if (!target) return
+    if (suspended && active) {
+      const { clip, time } = suspended
+      suspended = undefined
+      try {
+        load(active, clip)
+        void play(target, active, undefined, time)
+      } catch (error) {
+        onError(error)
+      }
+    } else if (active?.clip?.key === target.key) {
+      // 必须在点按事件的调用栈内调用 play。
+      void play(target, active)
+    } else {
+      start(target)
     }
   }
 
-  watch(() => preferences.value.rate, applyRate, { flush: 'sync' })
-  return { start, pause, resume, clear }
+  function clear() {
+    session++
+    playAttempt++
+    pending?.controller.abort()
+    pending = undefined
+    target = undefined
+    suspended = undefined
+    cancelPrefetch()
+    detach(active)
+  }
+
+  watch(() => preferences.value.rate, () => {
+    if (active) applyRate(active.element)
+    if (standby) applyRate(standby.element)
+  }, { flush: 'sync' })
+  return { start, pause, resume, clear, prefetch }
 }

@@ -87,17 +87,22 @@ func TestValidateVoiceAndText(t *testing.T) {
 		t.Fatalf("incorrect UTF-8 character count or voice cost: %+v", got)
 	}
 	config, err := s.PublicConfig(t.Context())
-	if err != nil || len(config.Voices) != 16 {
+	if err != nil || len(config.Voices) != 28 || len(config.Styles) != 4 || config.DefaultStyle != defaultStyle {
 		t.Fatalf("voice list: %+v, %v", config, err)
 	}
 	seen := make(map[string]bool)
-	for _, voice := range config.Voices {
-		if seen[voice.ID] || voice.Name == "" || voice.Lang != "cmn-CN" ||
-			(voice.Tier == "chirp3-hd" && voice.MicroUSDPerChar != 30) ||
-			(voice.Tier != "chirp3-hd" && voice.MicroUSDPerChar != 4) {
+	for i, voice := range config.Voices {
+		rate := map[string]int64{"chirp3-hd": 30, "wavenet": 4, "standard": 4, "gemini-flash": 150, "gemini-pro": 300}[voice.Tier]
+		if seen[voice.ID] || voice.Name == "" || voice.Lang != "cmn-CN" || rate == 0 || voice.MicroUSDPerChar != rate ||
+			voice.SupportsStyle != (i >= 16) || (i < 16 && voice.upstreamName != voice.ID) {
 			t.Fatalf("invalid whitelist entry: %+v", voice)
 		}
 		seen[voice.ID] = true
+	}
+	for _, style := range config.Styles {
+		if n := len(style.prompt); n == 0 || n > 4000 || (style.ID == defaultStyle && n > 120) {
+			t.Errorf("风格 %s 的提示词长度为 %d 字节", style.ID, n)
+		}
 	}
 }
 
@@ -125,7 +130,7 @@ func TestRequestShapeAndCacheBypassBudget(t *testing.T) {
 	}{
 		{"　你好 \n", "", false}, {"你好", defaultVoice, true},
 	} {
-		got, hit, err := s.Synthesize(t.Context(), input.text, input.voice)
+		got, hit, err := s.Synthesize(t.Context(), input.text, input.voice, "calm")
 		if string(got) != "ID3" || hit != input.hit || err != nil {
 			t.Fatalf("unexpected synthesis result: %q, %v, %v", got, hit, err)
 		}

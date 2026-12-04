@@ -84,6 +84,8 @@ func TestTTSConfigAndSynthesisHTTPContract(t *testing.T) {
 		{`{"text":"正文"} {}`, 400, "invalid_tts_request"},
 		{`{"text":100}`, 400, "invalid_tts_request"},
 		{`{"text":"正文","voice":"unknown"}`, 400, "invalid_tts_request"},
+		{`{"text":"正文","style":"unknown"}`, 400, "invalid_tts_request"},
+		{`{"text":"正文","style":123}`, 400, "invalid_tts_request"},
 		{strings.Repeat(" ", ttsBodyLimit+1), 413, "payload_too_large"},
 		{`{"text":"拒绝"}`, 502, "tts_upstream"},
 		{`{"text":"禁止"}`, 502, "tts_upstream"},
@@ -94,7 +96,7 @@ func TestTTSConfigAndSynthesisHTTPContract(t *testing.T) {
 			t.Fatalf("unexpected error response: status=%d body=%s", w.Code, w.Body.String())
 		}
 	}
-	valid := `{"text":"正文"}`
+	valid := `{"text":"正文","style":"calm"}`
 	for _, cache := range []string{"miss", "hit"} {
 		w := postSpeech(h, valid+strings.Repeat(" ", ttsBodyLimit-len(valid)))
 		if w.Code != 200 || w.Body.String() != "ID3" || w.Header().Get("X-TTS-Cache") != cache ||
@@ -102,13 +104,14 @@ func TestTTSConfigAndSynthesisHTTPContract(t *testing.T) {
 			w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Content-Type") != "audio/mpeg" {
 			t.Fatalf("invalid %s response: %d %v %s", cache, w.Code, w.Header(), w.Body.String())
 		}
-		if left := time.Until(w.deadline); left < 24*time.Second || left > 25*time.Second {
+		if left := time.Until(w.deadline); left < 34*time.Second || left > 35*time.Second {
 			t.Fatalf("unexpected write deadline: %s", left)
 		}
 	}
 	w := call(h, "GET", "/api/v1/tts/config", "owner")
 	var cfg tts.PublicConfig
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || !cfg.Enabled || len(cfg.Voices) != 16 ||
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cfg) != nil || !cfg.Enabled || len(cfg.Voices) != 28 || len(cfg.Styles) != 4 || cfg.DefaultStyle != "story" ||
+		strings.Contains(w.Body.String(), "\"modelName\"") || strings.Contains(w.Body.String(), "\"prompt\"") ||
 		cfg.Usage == nil || *cfg.Usage != (tts.Usage{DailyChars: 6, MonthlyChars: 6, TotalMicroUSD: 180}) ||
 		cfg.DefaultVoice != "cmn-CN-Chirp3-HD-Aoede" || strings.Contains(w.Body.String(), fakeKey) ||
 		!strings.Contains(w.Body.String(), `"dailyCharLimit":100`) {

@@ -57,6 +57,17 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+func TestGeminiDefaultVoiceFromFileAndEnvironment(t *testing.T) {
+	configFile(t, `{"defaultVoice":"gemini-flash:Aoede"}`)
+	if cfg, err := LoadConfig(); err != nil || cfg.DefaultVoice != "gemini-flash:Aoede" {
+		t.Fatalf("配置文件音色：%q, %v", cfg.DefaultVoice, err)
+	}
+	t.Setenv("GOOGLE_TTS_DEFAULT_VOICE", "gemini-pro:Charon")
+	if cfg, err := LoadConfig(); err != nil || cfg.DefaultVoice != "gemini-pro:Charon" {
+		t.Fatalf("环境变量音色：%q, %v", cfg.DefaultVoice, err)
+	}
+}
+
 func TestConfigRejectsInvalidValuesAndFiles(t *testing.T) {
 	for _, invalid := range []struct{ name, value string }{
 		{"BASE_URL", "http://speech.test"}, {"BASE_URL", "https://sensitive@speech.test"},

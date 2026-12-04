@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import type { TtsStatus } from '../../composables/useGoogleTts'
 import AppIcon from '../ui/AppIcon.vue'
 
-defineProps<{ fileName: string; chapter: number; chapterCount: number; previous: number | null; next: number | null; blocked: boolean }>()
-const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory' | 'settings']; exit: [] }>()
+defineProps<{ fileName: string; chapter: number; chapterCount: number; previous: number | null; next: number | null; blocked: boolean; ttsStatus: TtsStatus }>()
+const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory' | 'settings', event: MouseEvent]; exit: []; 'toggle-speech': []; 'stop-speech': [] }>()
 
 const tabs = ['文件', '开始', '插入', '绘图', '设计', '布局', '引用', '邮件', '审阅', '视图', '帮助']
 const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
@@ -13,12 +14,11 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
     <div class="wm-titlebar">
       <div class="wm-qat" aria-hidden="true">
         <span class="wm-logo"><svg viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="5" fill="#ffffff"/><rect x="5" y="5" width="22" height="22" rx="3" fill="#185abd"/><path d="M8.5 9.5h3.2l2.2 7.6 2.4-7.6h2.8l2.4 7.6 2.2-7.6h3.2l-3.8 13h-3l-2.3-7.1-2.3 7.1h-3z" fill="#ffffff"/></svg></span>
-        <span class="wm-autosave"><span class="wm-save-track"><i /></span>自动保存</span>
         <span class="wm-qat-btn">▣</span>
         <span class="wm-qat-btn">↶</span>
         <span class="wm-qat-btn">↷</span>
       </div>
-      <div class="wm-doctitle"><span class="wm-filename">{{ fileName }}</span><span class="wm-saved">已保存到此电脑</span></div>
+      <div class="wm-doctitle"><span class="wm-filename">{{ fileName }}</span></div>
       <div class="wm-titlebar-right">
         <span class="wm-search" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m12.6 12.6 3.4 3.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>搜索（Alt+Q）</span></span>
         <span class="wm-account" aria-hidden="true">W</span>
@@ -37,6 +37,13 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
     </nav>
 
     <div class="wm-ribbon">
+      <div v-if="ttsStatus !== 'idle'" class="wm-group wm-speech-group">
+        <div class="wm-row">
+          <button type="button" class="wm-nav-btn" :disabled="blocked" @click="emit('toggle-speech')">{{ ttsStatus === 'playing' || ttsStatus === 'loading' ? '暂停' : '继续' }}</button>
+          <button type="button" class="wm-nav-btn" @click="emit('stop-speech')">停止</button>
+        </div>
+        <div class="wm-group-name">朗读</div>
+      </div>
       <div class="wm-group">
         <div class="wm-row">
           <span class="wm-btn-lg"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 3h6v3H9z" fill="currentColor"/><path d="M9 10h6M9 13h6M9 16h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>粘贴 ▾</span></span>
@@ -72,10 +79,10 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
         <div class="wm-col wm-nav-col">
           <div class="wm-row">
             <button type="button" class="wm-nav-btn" :disabled="previous === null || blocked" @click="previous !== null && emit('navigate', previous)"><AppIcon name="chevron-left" />上一节</button>
-            <button type="button" class="wm-nav-btn" :disabled="blocked" @click="emit('panel', 'directory')"><AppIcon name="list" />目录</button>
+            <button type="button" class="wm-nav-btn" :disabled="blocked" @click="emit('panel', 'directory', $event)"><AppIcon name="list" />目录</button>
             <button type="button" class="wm-nav-btn" :disabled="next === null || blocked" @click="next !== null && emit('navigate', next)">下一节<AppIcon name="chevron-right" /></button>
           </div>
-          <div class="wm-row wm-nav-meta"><span>{{ chapter }} / {{ chapterCount || '—' }}</span><button type="button" class="wm-nav-btn" :disabled="blocked" @click="emit('panel', 'settings')"><AppIcon name="settings" />阅读设置</button></div>
+          <div class="wm-row wm-nav-meta"><span>{{ chapter }} / {{ chapterCount || '—' }}</span><button type="button" class="wm-nav-btn" :disabled="blocked" @click="emit('panel', 'settings', $event)"><AppIcon name="settings" />阅读设置</button></div>
         </div>
         <div class="wm-group-name">导航</div>
       </div>
@@ -101,14 +108,10 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
 .wm-qat { display: flex; align-items: center; gap: 10px; flex: none; }
 .wm-logo { display: grid; place-items: center; width: 24px; height: 24px; }
 .wm-logo svg { width: 22px; height: 22px; border-radius: 3px; box-shadow: 0 1px 2px #0004; }
-.wm-autosave { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #ffffffd9; }
-.wm-save-track { position: relative; width: 28px; height: 13px; border-radius: 8px; background: #ffffff4d; box-shadow: inset 0 0 0 1px #ffffff66; }
-.wm-save-track i { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
 .wm-qat-btn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 4px; color: #ffffffdd; font-size: 15px; }
 .wm-qat-btn:hover { background: #ffffff24; }
 .wm-doctitle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; line-height: 1.15; max-width: 36vw; }
 .wm-filename { max-width: 36vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.wm-saved { font-size: 10px; color: #ffffffb8; }
 .wm-titlebar-right { display: flex; align-items: center; gap: 12px; margin-left: auto; height: 100%; }
 .wm-search { display: flex; align-items: center; gap: 7px; width: 220px; height: 26px; padding: 0 10px; border-radius: 4px; background: #ffffff24; color: #ffffffd9; font-size: 12px; white-space: nowrap; overflow: hidden; }
 .wm-search svg { width: 14px; height: 14px; flex: none; }
@@ -154,6 +157,7 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
 .wm-nav-btn:disabled { opacity: .42; cursor: default; }
 .wm-nav-btn .app-icon { width: 13px; height: 13px; }
 .wm-nav-meta { justify-content: space-between; color: #767472; font-size: 10.5px; }
+.wm-speech-group { justify-content: center; gap: 8px; }
 .wm-group-name { padding-top: 3px; color: #797775; font-size: 10px; text-align: center; white-space: nowrap; }
 .wm-ruler { height: 19px; padding: 2px 24px; background: #e9e9e9; border-bottom: 1px solid #d2d0ce; }
 .wm-ruler div { width: min(816px, 100%); height: 15px; margin: 0 auto; border-radius: 2px; background: repeating-linear-gradient(90deg, #9b9b9b 0 1px, transparent 1px 32px) 8px 55% / calc(100% - 16px) 7px no-repeat, repeating-linear-gradient(90deg, #bcbcbc 0 1px, transparent 1px 8px) 8px 55% / calc(100% - 16px) 4px no-repeat, linear-gradient(#f8f8f8, #f8f8f8) 92px 0 / calc(100% - 184px) 100% no-repeat, #dddddd; }
@@ -163,10 +167,11 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
 }
 @media (max-width: 860px) {
   .wm-doctitle { max-width: 44vw; }.wm-filename { max-width: 44vw; }
-  .wm-autosave, .wm-qat-btn { display: none; }
+  .wm-qat-btn { display: none; }
   .wm-ribbon { height: 48px; padding: 4px 6px; }
   .wm-group { display: none; }
-  .wm-group.wm-nav-group { display: flex; width: 100%; padding: 0; border: 0; }
+  .wm-group.wm-nav-group { display: flex; flex: 1 0 auto; min-width: 175px; padding: 0; border: 0; }
+  .wm-group.wm-speech-group { display: flex; justify-content: center; }
   .wm-nav-col { flex-direction: row; align-items: center; justify-content: center; width: 100%; }
   .wm-nav-meta { display: none; }
   .wm-group-name { display: none; }
@@ -178,7 +183,7 @@ const styles = ['正文', '标题 1', '标题 2', '标题 3', '标题']
   .wm-window { width: 38px; }
   .wm-account { display: none; }
   .wm-doctitle { position: static; transform: none; align-items: flex-start; margin-left: 8px; }
-  .wm-filename { font-size: 12px; max-width: 42vw; }.wm-saved { display: none; }
+  .wm-filename { font-size: 12px; max-width: 42vw; }
   .wm-tabs { overflow-x: auto; scrollbar-width: none; }.wm-tabs::-webkit-scrollbar { display: none; }
   .wm-tab:nth-child(n+5) { display: none; }
   .wm-tabs-right { display: none; }

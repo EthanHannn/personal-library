@@ -7,6 +7,8 @@ import { useChapterLoader } from '../../composables/useChapterLoader'
 import { useReadingProgress } from '../../composables/useReadingProgress'
 import { useReaderPreferences } from '../../composables/useReaderPreferences'
 import { useReaderTts } from '../../composables/useReaderTts'
+import type { ContinueBlockResult } from '../../composables/useReaderTts'
+import { speechRates } from '../../reader/ttsPreferences'
 import { paragraphs as parseParagraphs } from '../../reader/text'
 import type { Paragraph } from '../../reader/text'
 import type { Preferences } from '../../reader/themes'
@@ -21,6 +23,7 @@ import ChapterDrawer from './ChapterDrawer.vue'
 import ReaderSettings from './ReaderSettings.vue'
 import ReaderProgressDetails from './ReaderProgressDetails.vue'
 import TtsControls from './TtsControls.vue'
+import TtsMiniBar from './TtsMiniBar.vue'
 
 const props = defineProps<{ bookId: number }>()
 const route = useRoute(); const router = useRouter()
@@ -30,6 +33,7 @@ const prefs = useReaderPreferences()
 const viewport = useTemplateRef('viewport')
 const panel = shallowRef<'directory' | 'settings' | 'tts' | null>(null)
 const chromeHidden = shallowRef(false)
+const panelTrigger = shallowRef<HTMLElement | null>(null)
 const shelfPending = shallowRef(false)
 const recovery = shallowRef(false)
 const checkingSession = shallowRef(false)
@@ -40,14 +44,14 @@ const paragraphs = computed(() => loader.blocks.value.flatMap(block => {
   if (!value) { value = parseParagraphs(block); paragraphCache.set(block, value) }
   return value
 }))
-const tts = useReaderTts(paragraphs, prefs.preferences, index => viewport.value?.follow(index), async () => {
-  if (blocked.value || document.hidden || !loader.blocks.value.at(-1)?.nextCursor) return null
-  const count = paragraphs.value.length
-  const { loaded, replaced } = await more(true)
-  if (blocked.value || !loaded) return null
-  return replaced ? 0 : count
-})
-const blocked = computed(() => progress.expired.value || progress.taken.value || !!progress.conflict.value || checkingSession.value)
+type AutoContinue = { bookId: number; fromChapter: number; toChapter: number; token: number }
+const pendingAutoContinue = shallowRef<AutoContinue | null>(null)
+let autoToken = 0
+const tts = useReaderTts(paragraphs, prefs.preferences, index => viewport.value?.follow(index), continueBlock, autoContinue)
+const readingBlocked = computed(() => progress.expired.value || progress.taken.value || !!progress.conflict.value)
+const blocked = computed(() => readingBlocked.value || checkingSession.value)
+const ttsStatus = computed(() => pendingAutoContinue.value ? 'loading' : tts.status.value)
+const showMiniBar = computed(() => !workMode.value && !blocked.value && (ttsStatus.value !== 'idle' || !!tts.error.value))
 const chapter = computed(() => loader.state.value?.content?.chapter.idx ?? (Number(route.query.c) || 1))
 const workMode = computed(() => prefs.preferences.value.workMode)
 const workDoc = workDocument()
@@ -67,6 +71,9 @@ let resumeOnce: { chapter: number; position: Position | null } | null = null
 let started = false
 let disposed = false
 let workHintTimer = 0
+let appendTask: Promise<{ loaded: boolean; replaced: boolean }> | undefined
+let layoutAnchor: Position | null = null
+let layoutRevision = 0
 const baseTitle = document.title
 const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 const baseIcon = iconLink?.getAttribute('href') ?? ''
@@ -96,8 +103,81 @@ async function restore(position: Position | null) {
   return true
 }
 
-async function open() {
+function cancelAutoContinue() { pendingAutoContinue.value = null }
+
+function openPanel(name: NonNullable<typeof panel.value>, event: MouseEvent) {
+  panelTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  panel.value = name
+}
+
+function stopSpeech() {
+  cancelAutoContinue()
+  tts.stop()
+}
+
+function toggleSpeech() {
+  if (pendingAutoContinue.value) cancelAutoContinue()
+  else if (!blocked.value && progress.ready.value && !loader.loading.value) tts.toggle(visibleIndex.value)
+  else if (tts.status.value !== 'idle' && !blocked.value) tts.toggle()
+}
+
+function stepSpeech(direction: 'previous' | 'next') {
+  cancelAutoContinue()
+  if (!blocked.value && progress.ready.value && !loader.loading.value) tts[direction]()
+}
+
+function retrySpeech() {
+  if (!blocked.value && progress.ready.value && !loader.loading.value) tts.retry()
+}
+
+function cycleRate() {
+  const index = speechRates.findIndex(rate => rate === prefs.preferences.value.rate)
+  prefs.update({ ...prefs.preferences.value, rate: speechRates[(index + 1) % speechRates.length] })
+}
+
+async function continueBlock(isCurrent: () => boolean): Promise<ContinueBlockResult> {
+  const ownGeneration = generation
+  let nextIndex = paragraphs.value.length
+  while (isCurrent() && !blocked.value && !recovery.value && !document.hidden && ownGeneration === generation) {
+    if (loader.error.value) return { kind: 'error' }
+    if (!loader.blocks.value.length) return { kind: 'blocked' }
+    const cursor = loader.blocks.value.at(-1)?.nextCursor
+    if (!cursor) return { kind: 'chapter-end' }
+    if (loader.loading.value && !appendTask) return { kind: 'blocked' }
+    const { loaded, replaced } = await more()
+    if (!isCurrent() || ownGeneration !== generation || blocked.value || recovery.value || document.hidden) return { kind: 'blocked' }
+    if (!loaded || loader.blocks.value.at(-1)?.nextCursor === cursor) return { kind: 'error' }
+    if (replaced) nextIndex = 0
+    if (paragraphs.value.length > nextIndex) return { kind: 'loaded', nextIndex }
+  }
+  return { kind: 'blocked' }
+}
+
+function autoContinue() {
+  const from = loader.state.value?.content
+  const next = loader.state.value?.next?.idx
+  if (!from || from.book.id !== props.bookId || next === undefined || !Number.isSafeInteger(next) || next <= from.chapter.idx ||
+    !prefs.preferences.value.autoNextChapter || document.hidden || blocked.value || recovery.value || loader.error.value) return
+  const intent = { bookId: props.bookId, fromChapter: from.chapter.idx, toChapter: next, token: ++autoToken }
+  pendingAutoContinue.value = intent
+  const cancelIfCurrent = () => { if (pendingAutoContinue.value === intent) cancelAutoContinue() }
+  void router.push({ path: `/read/${props.bookId}`, query: { c: String(next) }, state: { readerAutoContinue: intent.token } })
+    .then(failure => { if (failure) cancelIfCurrent() }, cancelIfCurrent)
+}
+
+async function open(auto: AutoContinue | null = null) {
+  if (!auto) cancelAutoContinue()
+  try {
+    await loadChapter(auto)
+  } finally {
+    if (auto && pendingAutoContinue.value === auto) cancelAutoContinue()
+  }
+}
+
+async function loadChapter(auto: AutoContinue | null) {
   const ownGeneration = ++generation
+  appendTask = undefined
+  layoutAnchor = null
   const requestedRestore = resumeOnce
   snapshot(); progress.ready.value = false; tts.stop(); panel.value = null
   void progress.persist(); void progress.flush()
@@ -122,10 +202,18 @@ async function open() {
   if (ownGeneration === generation && await restore(target)) {
     started = true
     if (resumeOnce === requestedRestore) resumeOnce = null
+    const current = loader.state.value?.content
+    if (auto && pendingAutoContinue.value === auto && progress.ready.value && current?.book.id === auto.bookId &&
+      current.chapter.idx === auto.toChapter && !startsMidChapter.value && paragraphs.value.length &&
+      !document.hidden && !blocked.value && !recovery.value && !loader.error.value && prefs.preferences.value.autoNextChapter) {
+      cancelAutoContinue()
+      tts.start(0)
+    }
   }
 }
 
 async function navigate(index: number) {
+  cancelAutoContinue()
   if (blocked.value || !Number.isSafeInteger(index) || index < 1) return
   tts.stop()
   if (recovery.value) {
@@ -140,6 +228,7 @@ async function navigate(index: number) {
 }
 
 async function choose(which: 'local' | 'remote') {
+  cancelAutoContinue()
   const ownGeneration = ++generation
   tts.stop(); progress.ready.value = false
   const position = await progress.choose(which)
@@ -152,13 +241,14 @@ async function choose(which: 'local' | 'remote') {
 }
 
 async function restart() {
-  tts.stop()
+  stopSpeech()
   const index = loader.state.value?.content?.chapter.idx ?? 1
   const state = await loader.load(index)
   if (state) { await progress.restartConfirmed(); recovery.value = false; if (await restore(null)) started = true }
 }
 
 async function restartChapter() {
+  cancelAutoContinue()
   if (blocked.value || loader.loading.value) return
   tts.stop()
   const loaded = await loader.load(chapter.value, null, true)
@@ -166,16 +256,31 @@ async function restartChapter() {
   await restore(null)
 }
 
-async function more(fromSpeech = false) {
-  snapshot(); await progress.persist()
-  const result = await loader.append()
-  if (result.replaced) { if (!fromSpeech) tts.stop(); await restore(null) }
-  return result
+function more() {
+  if (appendTask) return appendTask
+  const ownGeneration = generation
+  const task = (async () => {
+    snapshot()
+    await progress.persist()
+    if (ownGeneration !== generation || disposed || blocked.value) return { loaded: false, replaced: false }
+    const result = await loader.append()
+    if (result.replaced && ownGeneration === generation) await restore(null)
+    return result
+  })()
+  appendTask = task
+  const clear = () => { if (appendTask === task) appendTask = undefined }
+  void task.then(clear, clear)
+  return task
 }
 
 async function settings(value: Preferences) {
-  const position = viewport.value?.capture() ?? null
-  const enteringWorkMode = value.workMode && !prefs.preferences.value.workMode
+  const old = prefs.preferences.value
+  const reflow = value.fontSize !== old.fontSize || value.workMode !== old.workMode || value.lineHeight !== old.lineHeight ||
+    value.pageWidth !== old.pageWidth || value.fontFamily !== old.fontFamily
+  const revision = reflow ? ++layoutRevision : layoutRevision
+  const ownGeneration = generation
+  if (reflow) layoutAnchor ??= viewport.value?.capture() ?? null
+  const enteringWorkMode = value.workMode && !old.workMode
   prefs.update(value)
   if (enteringWorkMode) {
     workHint.value = true
@@ -185,8 +290,11 @@ async function settings(value: Preferences) {
     workHint.value = false
     clearTimeout(workHintTimer)
   }
+  if (!reflow) return
   await nextTick()
-  if (position) await viewport.value?.restore(position)
+  if (ownGeneration !== generation || revision !== layoutRevision) return
+  if (layoutAnchor) await viewport.value?.restore(layoutAnchor)
+  if (revision === layoutRevision) layoutAnchor = null
 }
 
 function toggleWorkMode(value = !workMode.value) {
@@ -223,6 +331,7 @@ function keyboard(event: KeyboardEvent) {
 
 async function visibility() {
   if (document.hidden) {
+    cancelAutoContinue()
     snapshot(); loader.pausePrefetch(); await progress.persist(); void progress.flush(true)
   } else if (!progress.expired.value) {
     checkingSession.value = true
@@ -233,17 +342,31 @@ async function visibility() {
     } catch { loader.pausePrefetch(); if (!progress.expired.value) loader.error.value = '无法确认登录状态，请恢复网络后重试' }
   }
 }
-function leave() { snapshot(); void progress.persist(); void progress.flush(true); tts.stop(); loader.pausePrefetch() }
-watch(() => route.query.c, () => { void open() }, { immediate: true })
-watch(blocked, value => { if (value) { panel.value = null; chromeHidden.value = false; tts.stop(); loader.pausePrefetch() } })
+function leave() { snapshot(); void progress.persist(); void progress.flush(true); stopSpeech(); loader.pausePrefetch() }
+const unlistenHistory = router.options.history.listen(cancelAutoContinue)
+watch(router.currentRoute, (to, from) => {
+  if (String(to.params.id) !== String(props.bookId)) { stopSpeech(); return }
+  if (from?.fullPath === to.fullPath) return
+  const intent = pendingAutoContinue.value
+  const matches = intent && from?.params.id === to.params.id && loader.state.value?.content?.chapter.idx === intent.fromChapter &&
+    to.query.c === String(intent.toChapter) && router.options.history.state.readerAutoContinue === intent.token
+  void open(matches ? intent : null)
+}, { immediate: true })
+watch(blocked, value => {
+  if (value) { cancelAutoContinue(); panel.value = null; chromeHidden.value = false; loader.pausePrefetch() }
+}, { flush: 'sync' })
+watch(readingBlocked, value => { if (value) stopSpeech() }, { flush: 'sync' })
+watch([recovery, loader.error, () => prefs.preferences.value.autoNextChapter], ([recovering, error, auto]) => {
+  if (recovering || error || !auto) cancelAutoContinue()
+}, { flush: 'sync' })
 watch(panel, value => {
   if (value) chromeHidden.value = false
   if (value === 'tts') void tts.refreshGoogleConfig()
 })
 onMounted(() => { window.addEventListener('keydown', keyboard); window.addEventListener('pagehide', leave); document.addEventListener('visibilitychange', visibility) })
-onBeforeRouteLeave(async () => { tts.stop(); snapshot(); await progress.persist(); void progress.flush(true) })
+onBeforeRouteLeave(async () => { stopSpeech(); snapshot(); await progress.persist(); void progress.flush(true) })
 onBeforeUnmount(() => {
-  leave(); disposed = true; generation++
+  leave(); disposed = true; generation++; unlistenHistory()
   clearTimeout(workHintTimer)
   document.title = baseTitle
   if (iconLink) iconLink.href = baseIcon
@@ -254,28 +377,57 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="reader-session" :class="{ 'work-mode': workMode }" :style="prefs.style.value">
-    <WorkModeHeader v-if="workMode" :file-name="workDoc.fileName" :chapter="chapter" :chapter-count="loader.state.value?.book.chapterCount ?? 0" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @navigate="navigate" @panel="panel = $event" @exit="toggleWorkMode(false)" />
-    <ReaderToolbar v-else-if="!chromeHidden" :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false" :blocked="blocked" :speaking="tts.status.value === 'playing'" :shelf-pending="shelfPending" @navigate="navigate" @panel="panel = $event" @toggle-work="toggleWorkMode(true)" @toggle-shelf="toggleShelf" />
-    <ReaderNotice :book-id="bookId" :expired="progress.expired.value" :taken="progress.taken.value" :storage-unavailable="progress.storageError.value" :conflict="progress.conflict.value" :recovery="recovery" :error="loader.error.value" @choose="choose" @restart="restart" @retry="open" />
-    <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''" :heading="workMode ? workHeading : undefined" :document-title="workDoc.title" :document-meta="workDoc.meta" :variant="workMode ? 'work' : 'reader'" :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :highlight="tts.status.value === 'idle' ? -1 : tts.currentIndex.value" :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :starts-mid-chapter="startsMidChapter" :loading="loader.loading.value" :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" @position="progress.capture" @visible="visibleIndex = $event" @more="more" @navigate="navigate" @restart-chapter="restartChapter" @toggle-chrome="chromeHidden = !chromeHidden" />
+    <WorkModeHeader v-if="workMode" :file-name="workDoc.fileName" :chapter="chapter" :chapter-count="loader.state.value?.book.chapterCount ?? 0"
+      :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked" :tts-status="ttsStatus"
+      @navigate="navigate" @panel="openPanel" @exit="toggleWorkMode(false)" @toggle-speech="toggleSpeech" @stop-speech="stopSpeech" />
+    <ReaderToolbar v-else :hidden="chromeHidden" :book="loader.state.value?.book ?? null" :book-id="bookId" :chapter="chapter"
+      :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :in-shelf="loader.state.value?.inShelf ?? false"
+      :blocked="blocked" :speaking="ttsStatus === 'playing'" :shelf-pending="shelfPending"
+      @navigate="navigate" @panel="openPanel" @toggle-work="toggleWorkMode(true)" @toggle-shelf="toggleShelf" />
+    <ReaderNotice :book-id="bookId" :expired="progress.expired.value" :taken="progress.taken.value" :storage-unavailable="progress.storageError.value"
+      :conflict="progress.conflict.value" :recovery="recovery" :error="loader.error.value" @choose="choose" @restart="restart" @retry="open()" />
+    <ReaderViewport v-if="loader.blocks.value.length" ref="viewport" :paragraphs="paragraphs" :title="loader.state.value?.content?.chapter.title ?? ''"
+      :heading="workMode ? workHeading : undefined" :document-title="workDoc.title" :document-meta="workDoc.meta" :variant="workMode ? 'work' : 'reader'"
+      :font-size="prefs.preferences.value.fontSize" :colorize="prefs.preferences.value.colorize" :line-height="prefs.preferences.value.lineHeight"
+      :page-width="prefs.preferences.value.pageWidth" :font-family="prefs.preferences.value.fontFamily" :highlight-range="tts.activeRange.value"
+      :has-more="!!loader.blocks.value.at(-1)?.nextCursor" :starts-mid-chapter="startsMidChapter" :loading="loader.loading.value"
+      :previous="loader.state.value?.previous?.idx ?? null" :next="loader.state.value?.next?.idx ?? null" :blocked="blocked"
+      @position="progress.capture" @visible="visibleIndex = $event" @more="more" @navigate="navigate" @restart-chapter="restartChapter" @toggle-chrome="chromeHidden = !chromeHidden" />
     <div v-else class="reader-empty" role="status">{{ loader.loading.value ? '正在翻开书页…' : '请选择章节或恢复阅读位置' }}</div>
     <WorkModeStatusBar v-if="workMode" :page="workPage" :pages="workPages" :words="wordCount" />
     <Transition name="work-hint">
       <div v-if="workHint" class="work-hint" role="status">搬砖模式已开启 · 按 Esc 或右上角 × 退出</div>
     </Transition>
-    <ReaderDialog v-if="panel" :title="panelTitle" :directory="panel === 'directory'" @close="panel = null">
+    <TtsMiniBar v-if="showMiniBar" v-show="!panel" :status="ttsStatus" :voice="tts.voiceName.value" :range="tts.activeRange.value"
+      :rate="prefs.preferences.value.rate" :error="tts.error.value" :google="tts.usingGoogle.value" :chrome-hidden="chromeHidden"
+      :can-previous="!loader.loading.value && tts.stepIndex.value > 0" :can-next="!loader.loading.value && tts.stepIndex.value + 1 < tts.stepCount.value"
+      @toggle="toggleSpeech" @previous="stepSpeech('previous')" @next="stepSpeech('next')" @rate="cycleRate" @settings="openPanel('tts', $event)" @stop="stopSpeech" @retry="retrySpeech" />
+    <ReaderDialog v-if="panel" :title="panelTitle" :variant="panel === 'directory' ? 'drawer-left' : 'sheet'" :return-focus="panelTrigger" @close="panel = null">
       <ChapterDrawer v-if="panel === 'directory'" :book-id="bookId" :current="chapter" :total="loader.state.value?.book.chapterCount ?? 0" @navigate="navigate" />
-      <template v-else-if="panel === 'settings'">
-        <ReaderSettings :preferences="prefs.preferences.value" :warning="prefs.warning.value" @update="settings" />
-        <ReaderProgressDetails :message="progress.message.value" :syncing="progress.syncing.value" :can-retry="!blocked && !progress.storageError.value && !!(progress.local.value?.draft || progress.local.value?.pending)" @retry="progress.flush()" />
-      </template>
-      <TtsControls v-else :supported="tts.supported.value" :voices="tts.voices.value" :google-config="tts.googleConfig.value" :status="tts.status.value" :preferences="prefs.preferences.value" :index="tts.currentIndex.value" :total="paragraphs.length" :error="tts.error.value" @toggle="tts.toggle(visibleIndex)" @stop="tts.stop" @previous="tts.start(tts.currentIndex.value - 1)" @next="tts.start(tts.currentIndex.value + 1)" @update="prefs.update({ ...prefs.preferences.value, ...$event })" />
+      <ReaderSettings v-else-if="panel === 'settings'" :preferences="prefs.preferences.value" :warning="prefs.warning.value" @update="settings">
+        <ReaderProgressDetails :message="progress.message.value" :syncing="progress.syncing.value"
+          :can-retry="!blocked && !progress.storageError.value && !!(progress.local.value?.draft || progress.local.value?.pending)" @retry="progress.flush()" />
+      </ReaderSettings>
+      <TtsControls v-else :supported="tts.supported.value" :voices="tts.voices.value" :google-config="tts.googleConfig.value" :status="ttsStatus"
+        :preferences="prefs.preferences.value" :index="tts.stepIndex.value" :total="tts.stepCount.value" :error="tts.error.value"
+        :busy="blocked || !progress.ready.value || loader.loading.value" @toggle="toggleSpeech" @stop="stopSpeech"
+        @previous="stepSpeech('previous')" @next="stepSpeech('next')" @update="prefs.update({ ...prefs.preferences.value, ...$event })" />
     </ReaderDialog>
   </section>
 </template>
 
 <style>
-.reader-session { height: 100dvh; display: flex; flex-direction: column; background: var(--reader-shell); color: var(--reader-text); }
+.reader-session {
+  --reader-top-extent: calc(62px + env(safe-area-inset-top));
+  --reader-bottom-extent: calc(55px + env(safe-area-inset-bottom));
+  height: 100dvh; display: flex; flex-direction: column; background: var(--reader-shell); color: var(--reader-text); }
+.reader-session:not(.work-mode) .reader-notice { margin-top: var(--reader-top-extent); }
+.reader-setting-card { min-width: 0; padding: 11px; border: 1px solid var(--reader-border); border-radius: 12px; background: color-mix(in srgb, var(--reader-paper), var(--reader-shell) 38%); }
+.reader-setting-card h3 { margin: 0 0 8px; font: 650 15px var(--serif); }
+.reader-segments { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--reader-border); border-radius: 9px; background: var(--reader-soft); }
+.reader-segments button { flex: 1 1 0; min-height: 34px; padding: 3px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--reader-text); font: 12px var(--sans); }
+.reader-segments button[aria-pressed=true] { border-color: var(--reader-border); background: var(--reader-paper); color: var(--reader-title); font-weight: 650; }
+.reader-segments button:disabled { opacity: .45; }
 .reader-session a { color: var(--reader-title); }.reader-session :focus-visible { outline-color: var(--reader-accent); }
 .reader-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 9px 14px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-paper); color: var(--reader-text); font: 14px var(--sans); text-decoration: none; }
 .reader-button:hover:not(:disabled) { background: var(--reader-soft); }.reader-button.primary { background: var(--reader-soft); border-color: var(--reader-accent); }.reader-button:disabled { opacity: .45; cursor: default; }

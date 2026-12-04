@@ -99,7 +99,7 @@ func (a *App) Handler(config gateway.Config, mux *http.ServeMux, mode string, tt
 		}
 		limit := 5 * time.Second
 		if synthesize {
-			limit = 20 * time.Second
+			limit = 30 * time.Second
 		} else if r.Method == http.MethodPost && r.URL.Path == "/api/v1/manage/uploads" {
 			limit = 30 * time.Minute
 		} else if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/books/") &&

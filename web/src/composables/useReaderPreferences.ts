@@ -17,7 +17,7 @@ export function loadPreferences(): Preferences {
       ttsEngine: defaultPreferences.ttsEngine,
       googleVoice: defaultPreferences.googleVoice,
     })
-    try { localStorage.setItem(key, JSON.stringify(migrated)) } catch { /* Apply readable legacy values for this session even if storage is full. */ }
+    try { localStorage.setItem(key, JSON.stringify(migrated)) } catch { /* 存储已满时仍使用本次读取到的旧偏好。 */ }
     return migrated
   } catch { return { ...defaultPreferences } }
 }

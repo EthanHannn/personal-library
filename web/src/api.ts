@@ -113,9 +113,16 @@ export class APIError extends Error {
 export interface TtsVoice {
   id: string
   name: string
-  tier: 'chirp3-hd' | 'wavenet' | 'standard'
+  tier: 'gemini-flash' | 'gemini-pro' | 'chirp3-hd' | 'wavenet' | 'standard'
+  supportsStyle?: boolean
   lang: string
   microUsdPerChar: number
+}
+
+export interface TtsStyle {
+  id: string
+  name: string
+  description: string
 }
 
 export interface TtsUsage {
@@ -128,6 +135,8 @@ export type TtsConfig = { enabled: false } | {
   enabled: true
   voices: TtsVoice[]
   defaultVoice: string
+  styles?: TtsStyle[]
+  defaultStyle?: string
   dailyCharLimit: number
   monthlyCharLimit: number
   totalBudgetMicroUsd: number
