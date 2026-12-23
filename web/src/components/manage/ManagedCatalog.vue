@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../ui/AppSelect.vue'
 import { ref, shallowRef } from 'vue'
 import type { Job, ManagedBook, ManagedPage } from '../../manage'
 import { useRequest } from '../../composables/useRequest'
@@ -27,12 +28,12 @@ async function cover(book: ManagedBook) { const job = await action.run<Job>(`/ap
       <div class="form-pair">
         <label>查找书名或作者<input v-model="search" maxlength="200" type="search" placeholder="输入书名或作者…"></label>
         <label>书目筛选
-          <select v-model="filter" @change="after = 0">
+          <AppSelect v-model="filter" @change="after = 0">
             <option value="all">全部书目</option>
             <option value="pending">草稿（仅管理可见）</option>
             <option value="no-text">缺少正文</option>
             <option value="no-cover">未登记真实封面</option>
-          </select>
+          </AppSelect>
         </label>
       </div>
       <div class="manage-actions">

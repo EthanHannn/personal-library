@@ -429,10 +429,9 @@ onBeforeUnmount(() => {
 .reader-segments button[aria-pressed=true] { border-color: var(--reader-border); background: var(--reader-paper); color: var(--reader-title); font-weight: 650; }
 .reader-segments button:disabled { opacity: .45; }
 .reader-session a { color: var(--reader-title); }.reader-session :focus-visible { outline-color: var(--reader-accent); }
-.reader-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 9px 14px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-paper); color: var(--reader-text); font: 14px var(--sans); text-decoration: none; }
-.reader-button:hover:not(:disabled) { background: var(--reader-soft); }.reader-button.primary { background: var(--reader-soft); border-color: var(--reader-accent); }.reader-button:disabled { opacity: .45; cursor: default; }
+.reader-session { --control-height: 44px; }
+.reader-button.primary { background: var(--reader-soft); border-color: var(--reader-accent); }
 .reader-muted { color: var(--reader-muted); }.reader-row { display: flex; align-items: center; gap: 8px; }
-.reader-session :where(input:not([type=range]):not([type=checkbox]), select) { min-height: 44px; border: 1px solid var(--reader-border); border-radius: var(--radius-sm); background: var(--reader-paper); color: var(--reader-text); padding: 8px; font: inherit; }
 .reader-empty { flex: 1; display: grid; place-items: center; padding: 30px; color: var(--reader-muted); }
 .work-hint { position: fixed; right: 18px; bottom: 38px; z-index: 40; padding: 8px 15px; border-radius: 999px; background: #202020d9; color: #fff; font: 12px var(--sans); pointer-events: none; box-shadow: 0 4px 16px #0003; }
 .work-hint-enter-active, .work-hint-leave-active { transition: opacity .2s ease, transform .2s ease; }

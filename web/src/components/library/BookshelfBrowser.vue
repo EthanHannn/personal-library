@@ -49,7 +49,7 @@ async function changed(bookId: number, inShelf: boolean) {
     </nav>
     <button class="text-button" :disabled="pending" @click="reload">刷新</button>
   </div>
-  <div v-if="data && data.entries.length" class="shelf-search">
+  <div v-if="data && data.entries.length" class="shelf-search control-search">
     <AppIcon name="search" />
     <label class="sr-only" for="shelf-filter">书架内筛选</label>
     <input id="shelf-filter" v-model="filterText" type="search" maxlength="100" placeholder="在当前书架中查找书名或作者…" />
@@ -78,14 +78,7 @@ async function changed(bookId: number, inShelf: boolean) {
 .shelf-controls { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); margin: 8px 0 14px; gap: 16px; }
 .shelf-tabs { border: 0; }
 .tab-count { font-size: 12px; font-weight: 400; color: var(--muted); }
-.shelf-search {
-  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; margin-bottom: 14px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-}
-.shelf-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
-.shelf-search .app-icon { width: 18px; height: 18px; color: var(--muted); }
-.shelf-search input { flex: 1; min-width: 0; border: 0; background: transparent; height: 42px; color: var(--ink); font-size: 15px; }
-.shelf-search input:focus-visible { outline: none; }
+.shelf-search { margin-bottom: 14px; }
 .collection-notice { color: var(--accent); font-size: 14px; line-height: 1.7; }
 .collection-notice:empty { margin: 0; }
 .collection-empty {

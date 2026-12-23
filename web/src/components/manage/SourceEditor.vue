@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../ui/AppSelect.vue'
 import { ref, shallowRef, toRaw } from 'vue'
 import type { BookSource, SourceConfig, SourceTemplate } from '../../sources'
 import { useMutation } from '../../composables/useMutation'
@@ -46,15 +47,15 @@ async function save() {
   <form v-if="error?.status !== 401" class="manage-form source-editor" @submit.prevent="save">
     <h2>{{ source ? `编辑书源 · ${source.config.name}` : '添加书源' }}</h2>
     <div v-if="!source" class="template-picker">
-      <label>从模板开始<select v-model="templateId"><option v-for="item in templates" :key="item.id" :value="item.id">{{ item.config.name }}</option></select></label>
+      <label>从模板开始<AppSelect v-model="templateId"><option v-for="item in templates" :key="item.id" :value="item.id">{{ item.config.name }}</option></AppSelect></label>
       <button type="button" class="button secondary" @click="applyTemplate">填入模板</button>
       <p class="muted">{{ templates.find(t => t.id === templateId)?.note }}</p>
     </div>
     <div class="form-pair"><label>书源名称<input v-model="config.name" required maxlength="100"></label><label>分组<input v-model="config.group" maxlength="100" placeholder="例如：男频、玄幻、都市"></label></div>
     <label>网站地址<input v-model="config.baseUrl" type="url" required maxlength="2000"></label>
     <label>允许访问的域名<input v-model="hosts" required placeholder="www.example.com, m.example.com"><span class="muted">多个域名用逗号分隔。详情、目录、正文及跳转使用的域名都需列出。</span></label>
-    <div class="form-pair"><label>页面格式<select v-model="config.kind"><option value="html">网页 · CSS 选择器</option><option value="json">接口 · JSON Pointer</option></select></label><label>编码<select v-model="config.charset"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option><option value="auto">自动识别</option></select></label></div>
-    <div class="form-pair"><label>请求间隔（毫秒）<input v-model.number="config.intervalMs" type="number" min="1000" max="60000" step="1000" required></label><label>状态<select v-model="enabled"><option :value="true">启用</option><option :value="false">停用</option></select></label></div>
+    <div class="form-pair"><label>页面格式<AppSelect v-model="config.kind"><option value="html">网页 · CSS 选择器</option><option value="json">接口 · JSON Pointer</option></AppSelect></label><label>编码<AppSelect v-model="config.charset"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option><option value="auto">自动识别</option></AppSelect></label></div>
+    <div class="form-pair"><label>请求间隔（毫秒）<input v-model.number="config.intervalMs" type="number" min="1000" max="60000" step="1000" required></label><label>状态<AppSelect v-model="enabled"><option :value="true">启用</option><option :value="false">停用</option></AppSelect></label></div>
     <label>解析规则 JSON<textarea v-model="rules" rows="18" spellcheck="false" required class="rule-input" /></label>
     <details class="rule-help"><summary>规则填写说明与完整配置导入</summary>
       <p>search 搜书，book 详情，toc 目录，chapter 正文。不支持站内搜索时删除 search。搜索地址或表单用 <code>{query}</code> 代替关键词，每个书源返回前 20 个候选。</p>

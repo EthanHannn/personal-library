@@ -6,15 +6,7 @@
 .manage-form h2 { margin: 0 0 14px; font: 600 18px/1.5 var(--display); color: var(--ink); }
 .manage-form p { font-size: 13px; line-height: 1.8; }
 .manage-form label { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; min-width: 0; font-size: 14px; font-weight: 500; color: var(--ink); }
-.manage-form input:not([type=file]):not([type=checkbox]), .manage-form select, .manage-form textarea {
-  width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--ink); padding: 10px 12px; font: 15px var(--sans);
-  transition: border-color .15s, background-color .15s;
-}
-.manage-form input:not([type=file]):not([type=checkbox]):hover:not(:disabled),
-.manage-form select:hover:not(:disabled),
-.manage-form textarea:hover:not(:disabled) { border-color: #c8c3b8; }
-.manage-form textarea { resize: vertical; }
+.manage-form :is(input:not([type=checkbox]),.app-select) { width: 100%; }
 .form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .manage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .job-list { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 10px; }
@@ -31,5 +23,4 @@
   .manage-form { padding: 18px 16px; }
   .form-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .manage-tabs { gap: 20px; }
-  .manage-form input:not([type=file]):not([type=checkbox]), .manage-form select, .manage-form textarea { font-size: 16px; }
 }

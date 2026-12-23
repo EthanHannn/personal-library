@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../ui/AppSelect.vue'
 import { ref } from 'vue'
 import type { ManagedBook } from '../../manage'
 import { useMutation } from '../../composables/useMutation'
@@ -29,10 +30,10 @@ async function submit() {
     <div class="form-pair"><label>主分类<input v-model="form.tag1" maxlength="100"></label><label>副分类<input v-model="form.tag2" maxlength="100"></label></div>
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>
     <label>可见状态
-      <select v-model="form.status">
+      <AppSelect v-model="form.status">
         <option value="APPROVED">在库，在书库中显示</option>
         <option value="PENDING">草稿，仅在管理中显示</option>
-      </select>
+      </AppSelect>
     </label>
     <div class="manage-actions"><button class="button" :disabled="pending">保存书目</button><button type="button" class="button secondary" :disabled="pending" @click="emit('close')">收起</button></div>
   </form>

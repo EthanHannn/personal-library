@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../ui/AppSelect.vue'
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Job, Metadata } from '../../manage'
 import { useMutation } from '../../composables/useMutation'
@@ -144,10 +145,10 @@ async function submit() {
     <h2>{{ bookId ? `补充正文 · ${initialTitle}` : '导入本地 TXT' }}</h2>
     <p class="muted">拖入或选择 TXT 与可选封面，先预览书籍与目录，确认后才正式入库。已有正文暂不支持覆盖或追加。</p>
     <label>正文来源
-      <select v-model="mode" :disabled="pending">
+      <AppSelect v-model="mode" :disabled="pending">
         <option value="upload">从本机上传</option>
         <option value="path">服务器已有文件</option>
-      </select>
+      </AppSelect>
     </label>
     <template v-if="mode === 'upload'">
       <div class="upload-field">
@@ -185,7 +186,7 @@ async function submit() {
       <p class="muted">封面会在确认入库时绑定；未选择时保留书目原有封面，也可稍后自动补全。</p>
     </template>
     <label v-else>TXT 相对路径<input v-model="form.path" required maxlength="1000" placeholder="例如：新书/作品.txt" :disabled="pending"></label>
-    <label>文件编码<select v-model="form.encoding" @change="changeEncoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>
+    <label>文件编码<AppSelect v-model="form.encoding" @change="changeEncoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></AppSelect><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>
     <div class="form-pair"><label>书名<input v-model="form.title" required maxlength="200"></label><label>作者<input v-model="form.author" maxlength="200"></label></div>
     <div class="form-pair"><label>主分类<input v-model="form.tag1" maxlength="100"></label><label>副分类<input v-model="form.tag2" maxlength="100"></label></div>
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>

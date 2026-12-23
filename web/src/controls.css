@@ -1,0 +1,109 @@
+/* 由门户 ui/sync-controls.mjs 同步，独立构建使用本地副本。 */
+/* 公共控件起点 */
+:root {
+  --control-height: 40px;
+  --control-radius: 7px;
+  --control-font: 14px;
+  --compact-height: 32px;
+  --compact-font: 13px;
+}
+@media (max-width: 760px) {
+  :root { --control-height: 44px; --control-font: 16px; --compact-height: 38px; }
+}
+:where(a,button,summary,input,select,textarea):focus-visible {
+  outline: 2px solid var(--reader-accent, var(--accent));
+  outline-offset: 2px;
+}
+:where(input[type=checkbox]:not([role=switch]),input[type=radio]) { width: 17px; height: 17px; margin: 0; }
+:where(input[type=checkbox],input[type=radio],input[type=range]) { accent-color: var(--reader-accent, var(--accent)); }
+
+/* 单行输入、多行输入、选择框和带图标的搜索框共用尺寸。 */
+:where(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden],[type=submit],[type=button]),textarea,select,.control-search) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 7px 12px;
+  border: 1px solid var(--reader-border, var(--line));
+  border-radius: var(--control-radius);
+  background-color: var(--reader-paper, var(--surface));
+  color: var(--reader-text, var(--ink));
+  font-family: inherit;
+  font-size: var(--control-font);
+  font-weight: 400;
+  line-height: 1.5;
+  caret-color: var(--reader-accent, var(--accent));
+}
+:where(textarea) { width: 100%; resize: vertical; }
+:where(input:not([type=file],[type=checkbox],[type=radio],[type=range]),select,textarea):where(:enabled:hover) {
+  border-color: var(--reader-border, var(--accent-border-strong));
+}
+:where(input:not([type=file],[type=checkbox],[type=radio],[type=range]),select,textarea):focus {
+  outline: none;
+  border-color: var(--reader-accent, var(--accent));
+}
+:where(input,select,textarea)[aria-invalid=true] { border-color: var(--danger-ink); }
+.control-search { display: flex; align-items: center; gap: 10px; padding-block: 0; color: var(--reader-muted, var(--muted)); }
+.control-search:focus-within { border-color: var(--reader-accent, var(--accent)); }
+.control-search input[type=search] {
+  flex: 1; width: 100%; min-height: calc(var(--control-height) - 2px);
+  padding: 0; border: 0; background: transparent; border-radius: 0; outline: none;
+}
+.control-search :is(.app-icon,.icon) { width: 18px; height: 18px; flex-shrink: 0; }
+.control-search .text-button { min-height: calc(var(--control-height) - 2px); }
+
+/* 箭头不拦截点击，选择列表与表单验证沿用浏览器行为。 */
+.app-select { display: inline-grid; position: relative; min-width: 0; max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+.app-select:has(> select[hidden]) { display: none; }
+.app-select > select {
+  width: 100%; appearance: none; padding-inline-end: 38px;
+  text-overflow: ellipsis; cursor: pointer;
+}
+.app-select > select:disabled { cursor: default; }
+.app-select::after {
+  content: ""; position: absolute; inset-inline-end: 12px; top: 50%;
+  width: 16px; height: 16px; transform: translateY(-50%); pointer-events: none;
+  background: var(--reader-muted, var(--muted));
+  clip-path: polygon(20% 36%,26% 30%,50% 54%,74% 30%,80% 36%,50% 66%);
+}
+.app-select:has(> select:disabled)::after { opacity: .52; }
+.app-select.toolbar > select { border-color: transparent; background-color: transparent; }
+.app-select.toolbar > select:enabled:hover { background-color: var(--subtle); }
+.app-select.toolbar > select:focus-visible { box-shadow: inset 0 -2px var(--accent); }
+
+/* 各站沿用已有的语义类名，通用操作共享一套按钮状态。 */
+:is(.primary-button,.secondary-button,.icon-button,.text-button,.button,.reader-button,.btn,.btn-sm,.btn-primary,.btn-ghost,.btn-danger-soft,.btn-danger-solid) {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--control-height); padding: 7px 14px;
+  border: 1px solid var(--reader-border, var(--line)); border-radius: var(--control-radius);
+  color: var(--reader-text, var(--ink)); background: var(--reader-paper, var(--surface));
+  font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1.5;
+  text-decoration: none; cursor: pointer; touch-action: manipulation;
+}
+:is(.secondary-button,.button.secondary,.reader-button,.btn,.btn-sm):where(:enabled,a):hover {
+  background: var(--reader-soft, var(--subtle)); color: var(--reader-accent, var(--accent)); text-decoration: none;
+}
+:is(.primary-button,.button:where(:not(.secondary,.danger-button)),.btn-primary) {
+  background: var(--accent); color: var(--accent-on, #fff); border-color: transparent; font-weight: 600;
+}
+:is(.primary-button,.button:where(:not(.secondary,.danger-button)),.btn-primary):where(:enabled,a):hover {
+  background: var(--accent-hover); color: var(--accent-on, #fff); text-decoration: none;
+}
+:is(.text-button,.icon-button,.btn-ghost) { background: transparent; border-color: transparent; color: var(--muted); padding-inline: 4px; }
+.text-button { color: var(--accent); }
+.text-button:where(:enabled,a):hover { text-decoration: underline; }
+:is(.icon-button,.btn-icon) { width: var(--control-height); padding: 0; flex: none; }
+:is(.icon-button,.btn-ghost):where(:enabled,a):hover { background: var(--subtle); color: var(--accent); }
+:is(.danger-button,.btn-danger-soft,.news-danger,.secondary-button:where(.danger-btn)) { color: var(--danger-ink); border-color: color-mix(in srgb, var(--danger-ink) 30%, transparent); }
+:is(.danger-button,.btn-danger-soft,.news-danger,.secondary-button:where(.danger-btn)):where(:enabled,a):hover { background: var(--danger-soft); color: var(--danger-ink); }
+.btn-danger-solid { color: white; background: var(--danger-solid); border-color: transparent; }
+.btn-danger-solid:enabled:hover { color: white; background: var(--danger-solid); filter: brightness(.94); }
+:is(button,input,select,textarea):disabled { opacity: .52; cursor: default; }
+.compact-actions :where(.secondary-button,.button),.control-compact { min-height: var(--compact-height); font-size: var(--compact-font); padding: 4px 10px; }
+@media (forced-colors: active) {
+  .app-select > select { appearance: auto; padding-inline-end: 8px; }
+  .app-select::after { display: none; }
+  :is(input,textarea,select):focus-visible,.control-search:focus-within { outline: 2px solid Highlight; }
+}
+/* 公共控件终点 */

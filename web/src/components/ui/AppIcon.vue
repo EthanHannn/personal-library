@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ name: 'book' | 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' | 'palette' | 'check' | 'play' | 'pause' | 'stop' }>()
+const props = defineProps<{ name: 'book' | 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' | 'palette' | 'check' | 'play' | 'pause' | 'stop' }>()
 const paths: Record<string, string[]> = {
   book: ['M12 6c-3-2-6-2-10-2v15c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2v15'],
   home: ['m3 10 9-7 9 7', 'M5 9v11h5v-6h4v6h5V9'],
@@ -9,7 +9,6 @@ const paths: Record<string, string[]> = {
   search: ['M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0', 'm17 17 4 4'],
   user: ['M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0', 'M4 21v-2a8 6 0 0 1 16 0v2'],
   'arrow-left': ['m10 5-7 7 7 7', 'M3 12h18'],
-  'chevron-down': ['m6 9 6 6 6-6'],
   'chevron-left': ['m15 5-7 7 7 7'],
   'chevron-right': ['m9 5 7 7-7 7'],
   close: ['m6 6 12 12', 'M18 6 6 18'],

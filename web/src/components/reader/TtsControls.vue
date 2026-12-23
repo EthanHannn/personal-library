@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../ui/AppSelect.vue'
 import { computed } from 'vue'
 import type { TtsConfig, TtsVoice } from '../../api'
 import type { Preferences } from '../../reader/themes'
@@ -56,12 +57,12 @@ function selectStyle(id: string) {
       </template>
       <template v-if="google">
         <label class="tts-label" for="tts-google-voice">音色</label>
-        <select id="tts-google-voice" :value="google.voices.some(voice => voice.id === preferences.googleVoice) ? preferences.googleVoice : ''" @change="emit('update', { googleVoice: ($event.target as HTMLSelectElement).value })">
+        <AppSelect id="tts-google-voice" :model-value="google.voices.some(voice => voice.id === preferences.googleVoice) ? preferences.googleVoice : ''" @update:model-value="emit('update', { googleVoice: $event })">
           <option value="">默认音色（{{ google.voices.find(voice => voice.id === google?.defaultVoice)?.name }}）</option>
           <optgroup v-for="group in groupedVoices" :key="group.name" :label="group.name">
             <option v-for="voice in group.voices" :key="voice.id" :value="voice.id">{{ voice.name }}</option>
           </optgroup>
-        </select>
+        </AppSelect>
         <template v-if="selected?.supportsStyle && google.styles?.length">
           <div class="tts-label">朗读风格</div>
           <div class="tts-pills" role="group" aria-label="朗读风格">
@@ -72,10 +73,10 @@ function selectStyle(id: string) {
       </template>
       <template v-else-if="supported">
         <label class="tts-label" for="tts-voice">音色</label>
-        <select id="tts-voice" :value="preferences.voice" @change="emit('update', { voice: ($event.target as HTMLSelectElement).value })">
+        <AppSelect id="tts-voice" :model-value="preferences.voice" @update:model-value="emit('update', { voice: $event })">
           <option value="">自动选择中文音色</option>
           <option v-for="voice in voices" :key="voice.voiceURI" :value="voice.voiceURI">{{ voice.name }} · {{ voice.lang }}</option>
-        </select>
+        </AppSelect>
         <p v-if="!voices.length" class="reader-muted" role="status">此设备尚未提供可用音色，请检查系统语音设置。</p>
       </template>
       <p v-else role="status">此浏览器不支持语音朗读。</p>
@@ -122,8 +123,8 @@ function selectStyle(id: string) {
 .tts-label { display: block; margin: 10px 0 5px; font-weight: 600; }
 .rate-label { display: flex; justify-content: space-between; margin-top: 0; }
 .rate-label output { color: var(--reader-title); font-variant-numeric: tabular-nums; }
-.tts-settings select { width: 100%; min-width: 0; }
-.tts-settings select + p { margin-top: 8px; }
+.tts-settings .app-select { width: 100%; min-width: 0; }
+.tts-settings .app-select + p { margin-top: 8px; }
 .tts-pills { display: flex; gap: 4px; flex-wrap: wrap; }
 .tts-pills button { flex: 1 0 auto; min-height: 32px; padding: 3px 6px; border: 1px solid var(--reader-border); border-radius: 999px; background: var(--reader-paper); color: inherit; font: 12px var(--sans); }
 .tts-pills button[aria-pressed=true] { border-color: var(--reader-accent); background: var(--reader-soft); color: var(--reader-title); font-weight: 650; }

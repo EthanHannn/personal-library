@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '../ui/AppSelect.vue'
 import { computed, shallowRef } from 'vue'
 import type { Job } from '../../manage'
 import type { SourcesPage } from '../../sources'
@@ -31,7 +32,7 @@ async function submit() {
     <SourceSearchForm v-if="mode === 'search'" :sources="data.sources" :initial-query="initialQuery" :initial-author="initialAuthor" @created="emit('created', $event)" />
     <form v-else class="manage-form" @submit.prevent="submit">
       <h2>网络采集</h2><p class="muted">选择书源并填写作品链接，采集书目、目录和正文。完成后检查预览，再确认加入本地书库。</p>
-      <label>正文书源<select v-model="sourceId" required><option value="" disabled>请选择书源</option><option v-for="source in enabled" :key="source.id" :value="source.id">{{ source.config.name }} · {{ source.config.group }}</option></select></label>
+      <label>正文书源<AppSelect v-model="sourceId" required><option value="" disabled>请选择书源</option><option v-for="source in enabled" :key="source.id" :value="source.id">{{ source.config.name }} · {{ source.config.group }}</option></AppSelect></label>
       <p v-if="!enabled.length" class="muted">请先在“我的书源”添加或启用书源。</p>
       <label>作品链接<input v-model="url" type="url" required maxlength="2000" :placeholder="selected?.config.baseUrl || 'https://…'"></label>
       <label>本次最多采集章数<input v-model.number="limit" type="number" required min="1" max="5000"></label>

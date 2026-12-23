@@ -65,10 +65,10 @@ function keyboard(event: KeyboardEvent) {
 
 <template>
   <section class="chapter-browser" aria-label="选择章节">
-    <form class="directory-search" role="search" aria-label="查找本书章节" @submit.prevent="search">
+    <form class="directory-search control-search" role="search" aria-label="查找本书章节" @submit.prevent="search">
       <label class="sr-only" :for="`${id}-search`">章节标题</label><AppIcon name="search" />
       <input :id="`${id}-search`" v-model="input" type="search" maxlength="80" placeholder="搜索章节标题" />
-      <button class="directory-search-button" type="submit">搜索</button>
+      <button class="directory-search-button text-button" type="submit">搜索</button>
     </form>
     <div class="directory-tools">
       <span class="directory-total">共 {{ total.toLocaleString() }} 章</span>
@@ -96,17 +96,15 @@ function keyboard(event: KeyboardEvent) {
 
 <style scoped>
 .chapter-browser { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; color: var(--reader-text, var(--ink)); }
-.directory-search { display: flex; align-items: center; gap: 8px; padding-left: 12px; min-height: 46px; border: 1px solid var(--reader-border, var(--line)); border-radius: var(--radius-sm); background: var(--reader-soft, var(--background)); flex-shrink: 0; }
-.directory-search > .app-icon { width: 17px; height: 17px; color: var(--reader-muted, var(--muted)); }
-.chapter-browser .directory-search input { min-width: 0; width: 100%; height: 44px; padding: 8px 0; border: 0; background: transparent; color: inherit; font-size: 16px; }
-.directory-search-button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--reader-title, var(--green)); white-space: nowrap; font-size: 14px; }
+.directory-search { flex-shrink: 0; }
+.directory-search .text-button { color: var(--reader-title, var(--accent)); white-space: nowrap; }
 .directory-tools { display: flex; align-items: center; gap: 14px; padding: 6px 0; flex-shrink: 0; }
 .directory-total { margin-right: auto; font-size: 12px; color: var(--reader-muted, var(--muted)); }
 .directory-tool { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; padding: 5px 0; border: 0; background: transparent; color: var(--reader-title, var(--green)); font-size: 13px; white-space: nowrap; }
 .directory-tool .app-icon { width: 16px; height: 16px; }
 .directory-tool:disabled { opacity: .5; }
 .chapter-jump { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 0 12px; font-size: 13px; flex-shrink: 0; }
-.chapter-browser .chapter-jump input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--reader-border, var(--line)); border-radius: var(--radius-sm); padding: 8px 10px; color: inherit; background: var(--reader-paper, var(--paper)); font-size: 16px; }
+.chapter-jump input { width: 100%; }
 .chapter-jump p { grid-column: 1 / -1; margin: 0; }
 .directory-go { min-height: 44px; border: 1px solid var(--reader-border, var(--line)); border-radius: var(--radius-sm); padding: 8px 14px; background: var(--reader-soft, var(--soft)); color: var(--reader-title, var(--green)); font-size: 14px; }
 .directory-query { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0; font-size: 13px; overflow-wrap: anywhere; }

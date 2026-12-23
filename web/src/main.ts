@@ -4,6 +4,7 @@ import { router } from './router'
 import { initEmbedMode } from './composables/useEmbedMode'
 import { initTheme } from './composables/useTheme'
 import './style.css'
+import './controls.css'
 
 initEmbedMode()
 initTheme()

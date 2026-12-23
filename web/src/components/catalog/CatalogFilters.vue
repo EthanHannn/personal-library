@@ -85,7 +85,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <template>
   <section class="catalog-filters" aria-label="书库筛选">
     <form role="search" aria-label="搜索与筛选作品" @submit.prevent="submit" @invalid.capture="advanced = true">
-      <div class="search-bar">
+      <div class="search-bar control-search">
         <AppIcon name="search" />
         <label class="sr-only" for="catalog-search">书名 / 作者</label>
         <input id="catalog-search" ref="searchInput" v-model="draft.search" type="search" maxlength="100" placeholder="搜索书名或作者…" />
@@ -162,15 +162,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .catalog-filters { margin-bottom: 14px; }
-.search-bar {
-  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(28, 25, 23, .03);
-}
-.search-bar:focus-within { border-color: var(--accent); }
-.search-bar > .app-icon { color: var(--muted); width: 18px; height: 18px; }
-.search-bar input[type=search] { border: 0; flex: 1; min-width: 0; height: 48px; padding-inline: 0; background: transparent; color: var(--ink); font-size: 16px; }
-.search-bar input[type=search]:focus-visible { outline: none; }
 .search-bar .text-button { flex-shrink: 0; }
 .filter-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -188,10 +179,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   background: var(--surface); box-shadow: var(--shadow-card);
 }
 .field { display: grid; gap: 7px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
-.advanced-filters input[type=number] {
-  width: 100%; min-width: 0; height: 42px; padding: 8px 10px; border: 1px solid var(--line);
-  background: var(--surface); color: var(--ink); border-radius: var(--radius-sm); font: 14px var(--sans);
-}
+.advanced-filters input[type=number] { width: 100%; }
 .filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .score-range { min-width: 0; margin: 0; padding: 0; border: 0; }
 .score-range legend { padding: 0; font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 7px; }
@@ -201,12 +189,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .content-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--ink); cursor: pointer; }
 .content-check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .submit-actions { display: flex; gap: 16px; align-items: center; }
-@media (max-width: 760px) { .advanced-filters input[type=number] { height: 44px; font-size: 16px; } }
 @media (max-width: 860px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .toolbar-right { width: 100%; justify-content: space-between; }
-  .search-bar { min-height: 44px; padding: 0 12px; }
-  .search-bar input[type=search] { height: 42px; font-size: 15px; }
   .filter-toolbar { gap: 8px; margin-top: 10px; }
   .presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .presets::-webkit-scrollbar { display: none; }
