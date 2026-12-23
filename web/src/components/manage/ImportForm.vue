@@ -40,13 +40,22 @@ watch(pending, active => {
   }
 })
 
-function revokeCoverPreview() {
-  if (coverPreview.value) {
-    URL.revokeObjectURL(coverPreview.value)
-    coverPreview.value = ''
+// 现有图片策略只允许同源和内嵌图片。读取限于校验过的封面，上传仍使用原文件。
+watch(cover, (file, _, onCleanup) => {
+  coverPreview.value = ''
+  if (!file) return
+  const reader = new FileReader()
+  const format = file.name.split('.').pop()!.toLowerCase().replace(/^jpg$/, 'jpeg')
+  reader.onload = () => {
+    if (cover.value === file && typeof reader.result === 'string') coverPreview.value = reader.result
   }
-}
-onBeforeUnmount(() => { detectGen++; revokeCoverPreview(); clearInterval(uploadTimer) })
+  onCleanup(() => {
+    reader.onload = null
+    if (reader.readyState === FileReader.LOADING) reader.abort()
+  })
+  reader.readAsDataURL(file.slice(0, file.size, 'image/' + format))
+})
+onBeforeUnmount(() => { detectGen++; clearInterval(uploadTimer) })
 
 async function detectTxtEncoding(file: File, gen: number) {
   if (typeof file.slice !== 'function') return
@@ -104,10 +113,6 @@ function applyFile(kind: 'txt' | 'cover', file: File | null) {
     if (file) void detectTxtEncoding(file, detectGen)
   } else {
     cover.value = file
-    revokeCoverPreview()
-    if (file && typeof URL.createObjectURL === 'function') {
-      coverPreview.value = URL.createObjectURL(file)
-    }
   }
   validation.value = ''
 }
@@ -163,7 +168,7 @@ async function submit() {
             <span class="dropzone-title">{{ cover ? cover.name : '选择或拖入封面' }}</span>
             <span class="dropzone-sub tabular">{{ cover ? formatSize(cover.size) : 'JPG / PNG / WebP / GIF' }}</span>
           </AppFileDrop>
-          <img v-if="coverPreview" class="cover-preview" :src="coverPreview" alt="封面预览" />
+          <img v-if="coverPreview" class="cover-preview" :src="coverPreview" alt="封面预览" @error="coverPreview = ''" />
         </div>
       </div>
       <p v-if="bookId && !cover" class="muted">保留原封面</p>

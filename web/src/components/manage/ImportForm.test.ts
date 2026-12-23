@@ -107,3 +107,44 @@ it('拖入错误文件后可以重新选择，封面保持独立', async () => {
     expect(wrapper.get('.dropzone-title').text()).toBe('test.txt')
   } finally { wrapper.unmount() }
 })
+
+async function dropCover(wrapper: VueWrapper, file: File) {
+  const dataTransfer = new DataTransfer()
+  dataTransfer.items.add(file)
+  await wrapper.get('.cover-dropzone').trigger('drop', { dataTransfer })
+}
+
+it('仅用图片数据预览封面，替换时更新格式和内容', async () => {
+  const wrapper = mount(ImportForm)
+  try {
+    await dropCover(wrapper, new File(['a'], 'first.JPG'))
+    await vi.waitFor(() => expect(wrapper.get('.cover-preview').attributes('src')).toBe('data:image/jpeg;base64,YQ=='))
+    await dropCover(wrapper, new File(['b'], 'second.png', { type: 'text/plain' }))
+    await vi.waitFor(() => expect(wrapper.get('.cover-preview').attributes('src')).toBe('data:image/png;base64,Yg=='))
+    await wrapper.get('.cover-preview').trigger('error')
+    expect(wrapper.find('.cover-preview').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('替换和离开表单时停止未完成的封面读取', async () => {
+  const abort = vi.fn()
+  // 模拟持续读取，避免小图片在替换前就读完。
+  vi.stubGlobal('FileReader', class {
+    static LOADING = 1
+    readyState = 1
+    abort = abort
+    readAsDataURL() {}
+  })
+  const wrapper = mount(ImportForm)
+  try {
+    await dropCover(wrapper, new File(['a'], 'first.png'))
+    await dropCover(wrapper, new File(['b'], 'second.png'))
+    expect(abort).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    expect(abort).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
