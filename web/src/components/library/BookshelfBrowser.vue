@@ -3,6 +3,7 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { CollectionPage } from '../../api'
 import { useRequest } from '../../composables/useRequest'
+import CursorPagination from '../ui/CursorPagination.vue'
 import RequestStatus from '../RequestStatus.vue'
 import CollectionList from './CollectionList.vue'
 import AppIcon from '../ui/AppIcon.vue'
@@ -58,16 +59,15 @@ async function changed(bookId: number, inShelf: boolean) {
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <template v-if="data">
     <CollectionList v-if="visibleEntries.length" :entries="visibleEntries" @change="changed" />
-    <div v-else class="collection-empty">
+    <div v-else class="collection-empty" role="status" data-kind="empty">
       <h2>{{ filterText.trim() ? '当前页没有匹配的作品' : cursor ? '这一页已经没有作品了' : view === 'shelf' ? '书架还是空的' : '还没有阅读记录' }}</h2>
       <p class="muted">{{ filterText.trim() ? '换个关键词试试，或清空筛选查看本页全部。' : view === 'shelf' ? '在书目详情中加入想读的作品，随时从这里打开。' : '打开任意有正文的作品，阅读后会自动留下位置。' }}</p>
       <button v-if="filterText.trim()" class="button secondary" type="button" @click="filterText = ''">清空筛选</button>
       <RouterLink v-else class="button" to="/library">去书库找书</RouterLink>
     </div>
-    <nav class="collection-pagination" aria-label="书架翻页">
-      <RouterLink v-if="cursor" class="button secondary" :to="{ path: '/bookshelf', query: { view } }">返回第一页</RouterLink>
-      <RouterLink v-if="data.nextCursor" class="button" :to="{ path: '/bookshelf', query: { view, cursor: data.nextCursor } }"><span>下一页</span><AppIcon name="chevron-right" /></RouterLink>
-    </nav>
+    <CursorPagination label="书架翻页" :pending="pending"
+        :first="cursor ? { path: '/bookshelf', query: { view } } : undefined"
+        :next="data.nextCursor ? { path: '/bookshelf', query: { view, cursor: data.nextCursor } } : undefined" />
   </template>
   <RouterLink v-if="error?.code === 'invalid_cursor'" class="button secondary" :to="{ path: '/bookshelf', query: { view } }">返回第一页</RouterLink>
 </template>
@@ -87,6 +87,5 @@ async function changed(bookId: number, inShelf: boolean) {
 }
 .collection-empty h2 { font: 600 18px var(--display); color: var(--ink); margin: 0 0 8px; }
 .collection-empty p { font-size: 14px; margin: 0 0 16px; }
-.collection-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 @media (max-width: 360px) { .shelf-tabs { gap: 16px; } }
 </style>

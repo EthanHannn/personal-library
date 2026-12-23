@@ -92,3 +92,18 @@ it('shows a TXT validation message when no file is selected', async () => {
     wrapper.unmount()
   }
 })
+
+it('拖入错误文件后可以重新选择，封面保持独立', async () => {
+  const wrapper = mount(ImportForm)
+  try {
+    await dropTxt(wrapper, new File(['x'], 'wrong.png'))
+    expect(wrapper.get('[role="alert"]').text()).toContain('TXT')
+    await dropTxt(wrapper, new File(['正文'], 'test.txt'))
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File(['x'], 'wrong.txt'))
+    await wrapper.get('.cover-dropzone').trigger('drop', { dataTransfer })
+    expect(wrapper.get('[role="alert"]').text()).toContain('JPG')
+    expect(wrapper.get('.dropzone-title').text()).toBe('test.txt')
+  } finally { wrapper.unmount() }
+})

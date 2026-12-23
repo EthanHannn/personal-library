@@ -55,6 +55,10 @@ it('renders the 5-section home flow with banner dots, reading progress, recommen
     expect(wrapper.text()).toContain('分类精选')
     const catTabs = wrapper.findAll('[aria-label="热门分类"] button[role="tab"]')
     expect(catTabs).toHaveLength(2)
+    await catTabs[0]!.trigger("keydown", { key: "End" })
+    expect(catTabs[1]!.attributes("tabindex")).toBe("0")
+    await catTabs[1]!.trigger("keydown", { key: "Home" })
+    expect(catTabs[0]!.attributes("tabindex")).toBe("0")
     await catTabs[1]!.trigger('click')
     expect(wrapper.text()).toContain('科幻佳作')
   } finally { wrapper.unmount() }

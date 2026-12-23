@@ -3,6 +3,8 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { PersonalVotes, VoteType } from '../../api'
 import { useRequest } from '../../composables/useRequest'
+import CursorPagination from '../ui/CursorPagination.vue'
+import AppTabs from '../ui/AppTabs.vue'
 import RequestStatus from '../RequestStatus.vue'
 
 const labels: Record<VoteType, string> = { XIANCAO: '仙草', LIANGCAO: '粮草', GANCAO: '干草', KUCAO: '枯草', DUCAO: '毒草' }
@@ -38,36 +40,27 @@ function selectType(value: '' | VoteType) {
       <button class="text-button" :disabled="pending" @click="reload">刷新</button>
     </div>
     <div class="vote-filter-wrap">
-      <div class="segmented" role="tablist" aria-label="筛选评价">
-        <button
-          v-for="opt in options"
-          :key="opt.value || 'all'"
-          type="button"
-          class="segmented-item"
-          role="tab"
-          :aria-selected="type === opt.value"
-          @click="selectType(opt.value)"
-        >{{ opt.label }}</button>
-      </div>
+      <AppTabs label="筛选评价" :options="options" :active="type" panel="votes-results" @select="selectType" />
     </div>
-    <RequestStatus :pending="pending" :error="error" @retry="reload" />
-    <template v-if="data">
-      <ul v-if="data.entries.length" class="vote-history">
-        <li v-for="entry in data.entries" :key="entry.book.id">
-          <div>
-            <h3><RouterLink :to="`/book/${entry.book.id}`">{{ entry.book.title }}</RouterLink></h3>
-            <p class="tabular">{{ entry.book.author }} · 评价于 {{ new Date(entry.createdAt).toLocaleDateString('zh-CN') }}</p>
-          </div>
-          <span class="badge" :class="badgeClass[entry.type]">{{ labels[entry.type] }}</span>
-        </li>
-      </ul>
-      <p v-else class="empty">{{ cursor ? '这一页没有更多评价了。' : type ? '还没有这一档评价。' : '暂无评价，在作品详情页可为书籍打分。' }}</p>
-      <nav class="pagination" aria-label="评价翻页">
-        <RouterLink v-if="cursor" class="button secondary" :to="{ path: '/profile', query: type ? { type } : {}, hash: '#my-votes' }">返回第一页</RouterLink>
-        <RouterLink v-if="data.nextCursor" class="button" :to="{ path: '/profile', query: { ...(type ? { type } : {}), cursor: data.nextCursor }, hash: '#my-votes' }">下一页</RouterLink>
-      </nav>
-    </template>
-    <RouterLink v-if="error?.code === 'invalid_cursor'" to="/profile">返回第一页</RouterLink>
+    <div id="votes-results" role="tabpanel" aria-label="评价结果">
+      <RequestStatus :pending="pending" :error="error" @retry="reload" />
+      <template v-if="data">
+        <ul v-if="data.entries.length" class="vote-history">
+          <li v-for="entry in data.entries" :key="entry.book.id">
+            <div>
+              <h3><RouterLink :to="`/book/${entry.book.id}`">{{ entry.book.title }}</RouterLink></h3>
+              <p class="tabular">{{ entry.book.author }} · 评价于 {{ new Date(entry.createdAt).toLocaleDateString('zh-CN') }}</p>
+            </div>
+            <span class="badge" :class="badgeClass[entry.type]">{{ labels[entry.type] }}</span>
+          </li>
+        </ul>
+        <p v-else class="empty" role="status" data-kind="empty">{{ cursor ? '这一页没有更多评价了。' : type ? '还没有这一档评价。' : '暂无评价，在作品详情页可为书籍打分。' }}</p>
+        <CursorPagination label="评价翻页" :pending="pending"
+          :first="cursor ? { path: '/profile', query: type ? { type } : {}, hash: '#my-votes' } : undefined"
+          :next="data.nextCursor ? { path: '/profile', query: { ...(type ? { type } : {}), cursor: data.nextCursor }, hash: '#my-votes' } : undefined" />
+      </template>
+      <RouterLink v-if="error?.code === 'invalid_cursor'" to="/profile">返回第一页</RouterLink>
+    </div>
   </section>
 </template>
 
@@ -75,7 +68,6 @@ function selectType(value: '' | VoteType) {
 .my-votes { margin-top: var(--space-section); }
 .vote-filter-wrap { margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .vote-filter-wrap::-webkit-scrollbar { display: none; }
-.vote-filter-wrap .segmented { flex-wrap: nowrap; }
 .vote-history {
   padding: 0; margin: 0; list-style: none;
   border: 1px solid var(--line); border-radius: var(--radius);
@@ -91,6 +83,5 @@ function selectType(value: '' | VoteType) {
 .vote-history a { color: inherit; text-decoration: none; }
 .vote-history a:hover { color: var(--accent); text-decoration: underline; }
 .vote-history p { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.pagination { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 14px; }
 .empty { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 13px; text-align: center; margin: 0; }
 </style>

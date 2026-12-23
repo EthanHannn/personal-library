@@ -33,7 +33,7 @@ const description = computed(() => props.kind === 'author' ? '这位作者在书
     <template v-if="data">
       <div class="result-summary" role="status"><p>{{ data.pagination.total.toLocaleString() }} 部作品</p><p v-if="data.pagination.totalPages">第 {{ data.pagination.page }} / {{ data.pagination.totalPages }} 页</p></div>
       <BookList v-if="data.books.length" :books="data.books" :sort-by="filters.sortBy" />
-      <div v-else class="empty-state"><h2>没有符合条件的作品</h2><p class="muted">试试更短的书名或作者名，或放宽评分、分类和正文条件。</p><button class="button secondary" @click="showAll">{{ kind === 'library' ? '查看全部馆藏' : '查看本页全部作品' }}</button></div>
+      <div v-else class="empty-state" role="status" data-kind="empty"><h2>没有符合条件的作品</h2><p class="muted">试试更短的书名或作者名，或放宽评分、分类和正文条件。</p><button class="button secondary" @click="showAll">{{ kind === 'library' ? '查看全部馆藏' : '查看本页全部作品' }}</button></div>
       <CatalogPagination :pagination="data.pagination" :page-link="pageLink" />
     </template>
   </section>

@@ -115,7 +115,12 @@ it('deletes a custom source after explicit inline confirmation', async () => {
   try {
     await flushPromises()
     await wrapper.findAll('button').find(b => b.text() === '删除')!.trigger('click')
-    await wrapper.findAll('button').find(b => b.text() === '确认删除')!.trigger('click')
+    expect(wrapper.get('dialog').text()).toContain('测试来源')
+    await wrapper.get('dialog').trigger('cancel')
+    expect(deleted).toBe(false)
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    await wrapper.findAll('button').find(b => b.text() === '删除')!.trigger('click')
+    await wrapper.get('dialog .danger-button').trigger('click')
     await flushPromises()
     expect(deleted).toBe(true)
     expect(wrapper.text()).not.toContain('测试来源')

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppFileDrop from '../ui/AppFileDrop.vue'
 import AppSelect from '../ui/AppSelect.vue'
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { Job, Metadata } from '../../manage'
@@ -23,8 +24,6 @@ const cover = shallowRef<File | null>(null)
 const coverPreview = shallowRef('')
 const detectedEncoding = shallowRef('')
 const uploadSeconds = shallowRef(0)
-const draggingTxt = shallowRef(false)
-const draggingCover = shallowRef(false)
 const validation = shallowRef('')
 const { pending, error, run } = useMutation()
 let detectGen = 0
@@ -88,6 +87,14 @@ function changeEncoding() {
 }
 
 function applyFile(kind: 'txt' | 'cover', file: File | null) {
+  if (file && kind === 'txt' && (!/\.txt$/i.test(file.name) || !file.size || file.size > 512 * 1024 * 1024)) {
+    validation.value = '请选择 1 字节至 512 MiB 的 TXT 文件。'
+    return
+  }
+  if (file && kind === 'cover' && (!/\.(jpe?g|png|webp|gif)$/i.test(file.name) || !file.size || file.size > 6 * 1024 * 1024)) {
+    validation.value = '请选择不超过 6 MiB 的 JPG、PNG、WebP 或 GIF 图片。'
+    return
+  }
   if (kind === 'txt') {
     txt.value = file
     detectedEncoding.value = ''
@@ -102,18 +109,6 @@ function applyFile(kind: 'txt' | 'cover', file: File | null) {
     }
   }
   validation.value = ''
-}
-
-function choose(event: Event, kind: 'txt' | 'cover') {
-  const file = (event.target as HTMLInputElement).files?.[0] ?? null
-  applyFile(kind, file)
-}
-
-function onDrop(event: DragEvent, kind: 'txt' | 'cover') {
-  if (kind === 'txt') draggingTxt.value = false
-  else draggingCover.value = false
-  const file = event.dataTransfer?.files?.[0] ?? null
-  if (file) applyFile(kind, file)
 }
 
 function formatSize(bytes: number): string {
@@ -143,7 +138,7 @@ async function submit() {
 <template>
   <form v-if="error?.status !== 401" class="manage-form" @submit.prevent="submit">
     <h2>{{ bookId ? `补充正文 · ${initialTitle}` : '导入本地 TXT' }}</h2>
-    <p class="muted">拖入或选择 TXT 与可选封面，先预览书籍与目录，确认后才正式入库。已有正文暂不支持覆盖或追加。</p>
+    <p class="muted">预览确认后入库。已有正文暂不支持覆盖或追加。</p>
     <label>正文来源
       <AppSelect v-model="mode" :disabled="pending">
         <option value="upload">从本机上传</option>
@@ -153,37 +148,25 @@ async function submit() {
     <template v-if="mode === 'upload'">
       <div class="upload-field">
         <span class="upload-label">TXT 文件（最多 512 MiB）</span>
-        <div
-          class="dropzone"
-          :data-dragging="draggingTxt"
-          @dragover.prevent="draggingTxt = true"
-          @dragleave="draggingTxt = false"
-          @drop.prevent="onDrop($event, 'txt')"
-        >
-          <input type="file" accept="text/plain,.txt" :disabled="pending" aria-label="TXT 文件（最多 512 MiB）" @change="choose($event, 'txt')">
+        <AppFileDrop label="TXT 文件（最多 512 MiB）" accept="text/plain,.txt"
+          :disabled="pending" @select="applyFile('txt', $event)">
           <AppIcon name="upload" />
-          <span class="dropzone-title">{{ txt ? txt.name : '点击选择或拖入 TXT 文件' }}</span>
-          <span class="dropzone-sub tabular">{{ txt ? formatSize(txt.size) : '支持 UTF-8 / GB18030 / GBK，最大 512 MiB' }}</span>
-        </div>
+          <span class="dropzone-title">{{ txt ? txt.name : '选择或拖入 TXT' }}</span>
+          <span class="dropzone-sub tabular">{{ txt ? formatSize(txt.size) : 'UTF-8 / GB18030 / GBK' }}</span>
+        </AppFileDrop>
       </div>
       <div class="upload-field">
         <span class="upload-label">封面图片（可选，最多 6 MiB）</span>
         <div class="cover-upload-row">
-          <div
-            class="dropzone cover-dropzone"
-            :data-dragging="draggingCover"
-            @dragover.prevent="draggingCover = true"
-            @dragleave="draggingCover = false"
-            @drop.prevent="onDrop($event, 'cover')"
-          >
-            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" :disabled="pending" aria-label="封面图片（可选，最多 6 MiB）" @change="choose($event, 'cover')">
-            <span class="dropzone-title">{{ cover ? cover.name : '点击选择或拖入封面图（可选）' }}</span>
-            <span class="dropzone-sub tabular">{{ cover ? formatSize(cover.size) : '支持 JPG / PNG / WebP / GIF，最大 6 MiB' }}</span>
-          </div>
+          <AppFileDrop class="cover-dropzone" label="封面图片（可选，最多 6 MiB）" accept="image/jpeg,image/png,image/webp,image/gif"
+            :disabled="pending" @select="applyFile('cover', $event)">
+            <span class="dropzone-title">{{ cover ? cover.name : '选择或拖入封面' }}</span>
+            <span class="dropzone-sub tabular">{{ cover ? formatSize(cover.size) : 'JPG / PNG / WebP / GIF' }}</span>
+          </AppFileDrop>
           <img v-if="coverPreview" class="cover-preview" :src="coverPreview" alt="封面预览" />
         </div>
       </div>
-      <p class="muted">封面会在确认入库时绑定；未选择时保留书目原有封面，也可稍后自动补全。</p>
+      <p class="muted">不上传新封面时保留原封面。</p>
     </template>
     <label v-else>TXT 相对路径<input v-model="form.path" required maxlength="1000" placeholder="例如：新书/作品.txt" :disabled="pending"></label>
     <label>文件编码<AppSelect v-model="form.encoding" @change="changeEncoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></AppSelect><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>

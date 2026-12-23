@@ -7,8 +7,8 @@ const refresh = () => window.location.reload()
 </script>
 
 <template>
-  <p v-if="pending" class="request-pending muted" role="status">正在加载…</p>
-  <div v-else-if="error" class="request-error" role="alert">
+  <p v-if="pending" class="request-pending muted" role="status" data-kind="pending">正在加载…</p>
+  <div v-else-if="error" class="request-error" role="alert" data-kind="error">
     <p>{{ error.status === 401 ? '登录已过期，请重新登录后继续。' : error.message }}</p>
     <button v-if="error.status === 401" class="button" @click="refresh">重新登录</button>
     <button v-else class="button" @click="$emit('retry')">重试</button>

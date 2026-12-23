@@ -117,7 +117,7 @@ it('ignores a late collection response after switching lists and retains cursor 
     finish(response(page()))
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(wrapper.text()).not.toContain(book.title)
-    const next = wrapper.findAll('.collection-pagination a').find(a => a.text().startsWith('下一页'))!
+    const next = wrapper.findAll('nav[aria-label="书架翻页"] a').find(a => a.text().startsWith('下一页'))!
     expect(next.attributes('href')).toContain('view=reading')
     expect(next.attributes('href')).toContain('cursor=test-cursor')
   } finally { wrapper.unmount() }
