@@ -46,7 +46,7 @@ async function cleanup() {
     <template v-else>
       <div class="manage-actions"><button class="button secondary" :disabled="action.pending.value" @click="scan">检查正文与发现新 TXT</button><button class="button secondary" :disabled="action.pending.value" @click="covers">批量补全封面（最多 10 本）</button><button class="button secondary" :disabled="action.pending.value" @click="cleanup">清理暂存文件</button><button class="text-button" @click="reload">刷新任务列表</button></div>
       <p v-if="cleanupNote" class="muted" role="status">{{ cleanupNote }}</p>
-      <p class="muted">任务按顺序处理；关闭页面后继续运行。等待确认的作品不会自动加入书库。</p>
+      <p class="muted">任务按顺序在后台运行，待确认的作品不会自动入库。</p>
       <JobDetail v-if="job" :key="job" :id="job" @update="updated" @created="created" />
       <ul class="job-list"><li v-for="item in data.jobs" :key="item.id"><RouterLink :to="{ path: '/manage', query: { tab: 'jobs', job: item.id } }"><strong>{{ jobNames[item.kind] }}{{ item.input.title ? ` · ${item.input.title}` : item.input.bookId ? ` · 作品 ${item.input.bookId}` : '' }}</strong><span>{{ jobStates[item.status] }} · {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span></RouterLink></li></ul>
       <p v-if="!data.jobs.length" class="muted">还没有任务记录。</p>

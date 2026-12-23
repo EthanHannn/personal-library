@@ -55,7 +55,7 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
 .reader-book { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .reader-book strong { font: 650 16px var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-book span { color: var(--reader-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.reader-shelf-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; min-height: 36px; border-radius: 999px; border: 1px solid var(--reader-border); background: var(--reader-paper); color: var(--reader-title); white-space: nowrap; font: 13px var(--sans); }
+.reader-shelf-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; min-height: var(--control-height); border-radius: var(--control-radius); border: 1px solid var(--reader-border); background: var(--reader-paper); color: var(--reader-title); white-space: nowrap; font: 13px var(--sans); }
 .reader-shelf-toggle[aria-pressed=true] { background: var(--reader-soft); }
 .reader-shelf-toggle .app-icon { width: 16px; height: 16px; }
 .reader-navigation {
@@ -69,7 +69,7 @@ const emit = defineEmits<{ navigate: [chapter: number]; panel: [name: 'directory
   border-top: 1px solid var(--reader-border);
 }
 .reader-navigation.chrome-hidden { transform: translateY(100%); }
-.reader-control { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 4px; border: 0; border-radius: 10px; background: transparent; color: var(--reader-text); font: 13px var(--sans); }
+.reader-control { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 4px; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--reader-text); font: 13px var(--sans); }
 .reader-control.speaking { background: var(--reader-soft); color: var(--reader-title); font-weight: 650; }
 .reader-control:hover:not(:disabled) { background: var(--reader-soft); }
 button:disabled { opacity: .45; cursor: default; }

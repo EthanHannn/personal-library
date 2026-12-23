@@ -23,10 +23,10 @@ defineEmits<{ change: [bookId: number, inShelf: boolean] }>()
 </template>
 
 <style scoped>
-.collection-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.collection-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(20px, 3vw, 44px); }
 .collection-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .collection-actions .button, .collection-actions :deep(.shelf-button) { white-space: nowrap; }
 .no-content { font-size: 12.5px; min-height: var(--compact-height); display: flex; align-items: center; }
-@media (max-width: 1000px) { .collection-list { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+@media (max-width: 1000px) { .collection-list { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 360px) { .collection-actions { gap: 6px; }.collection-actions .button, .collection-actions :deep(.shelf-button) { padding-inline: 8px; } }
 </style>

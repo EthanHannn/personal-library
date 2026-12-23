@@ -175,8 +175,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .filters-toggle { font-size: 14px; gap: 5px; white-space: nowrap; }
 .filters-toggle .app-icon { width: 18px; height: 18px; }
 .advanced-filters {
-  margin-top: 12px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--surface); box-shadow: var(--shadow-card);
+  margin-top: 12px; padding-block: 16px; border-block: 1px solid var(--line);
 }
 .field { display: grid; gap: 7px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
 .advanced-filters input[type=number] { width: 100%; }
@@ -199,7 +198,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   .filters-toggle { min-height: 44px; padding: 4px 6px; }
 }
 @media (max-width: 480px) {
-  .advanced-filters { padding: 16px; }
   .filter-grid { gap: 14px 10px; }
   .score-range,.field[for=catalog-min-popularity],.field[for=catalog-words],.field[for=catalog-sort] { grid-column: 1 / -1; }
   .submit-actions { width: 100%; justify-content: space-between; }

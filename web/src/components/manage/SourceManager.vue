@@ -39,7 +39,6 @@ function healthBadge(source: BookSource): string {
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <section v-if="data && action.error.value?.status !== 401" class="source-manager">
     <div class="section-heading"><h2>我的书源</h2><button class="button" @click="editing = 'new'">添加书源</button></div>
-    <p class="muted">为不同网站保存解析规则。启用的书源可用于网络采集；有搜索规则的书源也可参与多源搜书。</p>
     <SourceEditor v-if="editing" :key="editing === 'new' ? 'new' : editing.id" :source="editing === 'new' ? undefined : editing" :templates="data.templates" @saved="saved" @cancel="editing = null" />
     <ul class="sources-list">
       <li v-for="source in data.sources" :key="source.id">
@@ -70,14 +69,10 @@ function healthBadge(source: BookSource): string {
 <style scoped>
 .source-manager { max-width: 900px; }
 .source-manager h2 { font: 600 18px/1.45 var(--display); }
-.source-manager > p { font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
-.sources-list { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 14px; }
-.sources-list > li {
-  padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius);
-  background: var(--surface); box-shadow: var(--shadow-card);
-}
+.sources-list { list-style: none; padding: 0; margin: 0; }
+.sources-list > li { padding-block: 18px; border-bottom: 1px solid var(--line); }
 .source-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
-.sources-list h3 { margin: 0; font-size: 17px; color: var(--ink); }
+.sources-list h3 { margin: 0; font-size: 17px; color: var(--ink); overflow-wrap: anywhere; }
 .source-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .sources-list p { font-size: 13px; margin: 4px 0; overflow-wrap: anywhere; }
 .source-url { font-family: var(--mono); font-size: 12px; }

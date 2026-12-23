@@ -138,7 +138,6 @@ async function submit() {
 <template>
   <form v-if="error?.status !== 401" class="manage-form" @submit.prevent="submit">
     <h2>{{ bookId ? `补充正文 · ${initialTitle}` : '导入本地 TXT' }}</h2>
-    <p class="muted">预览确认后入库。已有正文暂不支持覆盖或追加。</p>
     <label>正文来源
       <AppSelect v-model="mode" :disabled="pending">
         <option value="upload">从本机上传</option>
@@ -166,13 +165,14 @@ async function submit() {
           <img v-if="coverPreview" class="cover-preview" :src="coverPreview" alt="封面预览" />
         </div>
       </div>
-      <p class="muted">不上传新封面时保留原封面。</p>
+      <p v-if="bookId && !cover" class="muted">保留原封面</p>
     </template>
     <label v-else>TXT 相对路径<input v-model="form.path" required maxlength="1000" placeholder="例如：新书/作品.txt" :disabled="pending"></label>
     <label>文件编码<AppSelect v-model="form.encoding" @change="changeEncoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></AppSelect><span v-if="detectedEncoding" class="muted">{{ detectedEncoding }}</span></label>
     <div class="form-pair"><label>书名<input v-model="form.title" required maxlength="200"></label><label>作者<input v-model="form.author" maxlength="200"></label></div>
     <div class="form-pair"><label>主分类<input v-model="form.tag1" maxlength="100"></label><label>副分类<input v-model="form.tag2" maxlength="100"></label></div>
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>
+    <p class="muted">确认预览后入库，无法覆盖或追加已有正文。</p>
     <p v-if="validation" class="form-feedback" role="alert">{{ validation }}</p>
     <button class="button" :disabled="pending">{{ pending ? (mode === 'upload' ? (uploadSeconds > 0 ? `正在上传（已用时 ${uploadSeconds} 秒）…` : '正在上传，请稍候…') : '正在创建…') : '生成导入预览' }}</button>
   </form>

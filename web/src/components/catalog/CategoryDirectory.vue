@@ -5,7 +5,7 @@ defineProps<{ categories: Category[] }>()
 
 <template>
   <details v-if="categories.length" class="category-directory">
-    <summary>按分类浏览 <span class="muted">全部馆藏</span></summary>
+    <summary>按分类浏览 <span class="muted tabular">{{ categories.length }} 类</span></summary>
     <nav class="category-links" aria-label="作品分类">
       <RouterLink v-for="category in categories" :key="category.name" :to="`/category/${encodeURIComponent(category.name)}`">
         <span>{{ category.name }}</span>

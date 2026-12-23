@@ -53,7 +53,7 @@ async function changed(bookId: number, inShelf: boolean) {
   <div v-if="data && data.entries.length" class="shelf-search control-search">
     <AppIcon name="search" />
     <label class="sr-only" for="shelf-filter">书架内筛选</label>
-    <input id="shelf-filter" v-model="filterText" type="search" maxlength="100" placeholder="在当前书架中查找书名或作者…" />
+    <input id="shelf-filter" v-model="filterText" type="search" maxlength="100" placeholder="在本页查找书名或作者…" />
   </div>
   <p class="collection-notice" role="status">{{ notice }}</p>
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
@@ -78,12 +78,11 @@ async function changed(bookId: number, inShelf: boolean) {
 .shelf-controls { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); margin: 8px 0 14px; gap: 16px; }
 .shelf-tabs { border: 0; }
 .tab-count { font-size: 12px; font-weight: 400; color: var(--muted); }
-.shelf-search { margin-bottom: 14px; }
+.shelf-search { max-width: 480px; }
 .collection-notice { color: var(--accent); font-size: 14px; line-height: 1.7; }
 .collection-notice:empty { margin: 0; }
 .collection-empty {
-  padding: 32px 20px; text-align: center; border: 1px dashed var(--line);
-  border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-card);
+  padding: 32px 0; text-align: center;
 }
 .collection-empty h2 { font: 600 18px var(--display); color: var(--ink); margin: 0 0 8px; }
 .collection-empty p { font-size: 14px; margin: 0 0 16px; }

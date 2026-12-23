@@ -27,8 +27,8 @@ function openCard(event: MouseEvent) {
       </p>
       <slot>
         <p class="book-meta">
-          <span class="badge badge-warm tabular">{{ book.score.toFixed(1) }} 分<template v-if="book.popularity"> · {{ book.popularity.toLocaleString() }} 评</template></span>
-          <span class="badge" :class="book.hasContent ? 'badge-accent' : 'badge-muted'">{{ book.hasContent ? `${book.chapterCount.toLocaleString()} 章` : '暂无正文' }}</span>
+          <span class="book-score tabular">{{ book.score.toFixed(1) }} 分<template v-if="book.popularity"> · {{ book.popularity.toLocaleString() }} 评</template></span>
+          <span class="tabular">{{ book.hasContent ? `${book.chapterCount.toLocaleString()} 章` : '暂无正文' }}</span>
           <span v-if="sortBy === 'xiancao' && book.xiancaoCount !== undefined" class="book-extra tabular">仙草 {{ book.xiancaoCount.toLocaleString() }}</span>
         </p>
       </slot>
@@ -38,13 +38,11 @@ function openCard(event: MouseEvent) {
 
 <style scoped>
 .book-card {
-  display: flex; height: 100%; gap: 14px; padding: 14px 16px; cursor: pointer;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  transition: border-color .18s, transform .18s, box-shadow .18s;
+  display: flex; height: 100%; gap: 16px; padding: 16px 0; cursor: pointer;
+  border-bottom: 1px solid var(--line);
 }
-.book-card:hover { border-color: var(--accent-border-strong); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
-.book-spine { flex: 0 0 62px; align-self: flex-start; display: block; text-decoration: none; }
+.book-card:is(:hover,:focus-within) .book-title { color: var(--accent); }
+.book-spine { flex: 0 0 66px; align-self: flex-start; display: block; text-decoration: none; }
 .book-info { min-width: 0; flex: 1; }
 .book-title {
   margin: 0; font: 650 16.5px/1.4 var(--serif); color: var(--ink); overflow-wrap: anywhere;
@@ -56,16 +54,16 @@ function openCard(event: MouseEvent) {
   margin: 4px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; margin: 8px 0 0; }
-.book-extra { font-size: 11.5px; color: var(--muted); }
+.book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 9px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.book-score { color: var(--accent); font-weight: 600; }
 @media (max-width: 600px) {
-  .book-card { padding: 12px 14px; gap: 12px; }
-  .book-spine { flex-basis: 54px; }
+  .book-card { padding-block: 14px; gap: 14px; }
+  .book-spine { flex-basis: 60px; }
   .book-title { font-size: 15.5px; line-height: 1.38; }
   .book-sub { font-size: 12px; }
 }
 @media (max-width: 360px) {
-  .book-card { padding: 11px 12px; gap: 10px; }
-  .book-spine { flex-basis: 48px; }
+  .book-card { gap: 12px; }
+  .book-spine { flex-basis: 54px; }
 }
 </style>
