@@ -20,8 +20,8 @@ const isEmpty = computed(() => {
 <template>
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <template v-if="data">
-    <ContinueReading v-if="data.reading.length" :entries="data.reading.slice(0, 3)" />
     <FeaturedCarousel v-if="data.featured.length" :books="data.featured" />
+    <ContinueReading v-if="data.reading[0]" :entry="data.reading[0]" />
     <HomeRecommendations v-if="data.recommended?.length" :books="data.recommended" />
     <section v-if="data.highRated.length" class="home-section" aria-labelledby="high-rated-title">
       <div class="section-heading">

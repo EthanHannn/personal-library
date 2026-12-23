@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplate
 import type { Category } from '../../api'
 import type { CatalogFilters } from '../../catalog/query'
 import { defaults, sorts } from '../../catalog/query'
+import AppSelect from '../ui/AppSelect.vue'
 import AppIcon from '../ui/AppIcon.vue'
 
 const props = defineProps<{ filters: CatalogFilters; categories: Category[] }>()
@@ -17,7 +18,6 @@ const activeFilters = computed(() => [
   props.filters.minPopularity !== defaults.minPopularity,
   props.filters.minWords !== defaults.minWords || props.filters.maxWords !== defaults.maxWords,
   props.filters.onlyContent === '1',
-  props.filters.sortBy !== defaults.sortBy,
 ].filter(Boolean).length)
 watch(() => props.filters, filters => Object.assign(draft, filters))
 const subcategories = computed(() => [...new Set(props.categories
@@ -56,9 +56,7 @@ function preset(kind: 'all' | 'high' | 'acclaimed') {
     emit('apply', { ...draft, minScore: '8', maxScore: '10', minPopularity: '20', onlyContent: '1', sortBy: 'score' })
   }
 }
-function quickSort(event: Event) {
-  const sortBy = (event.target as HTMLSelectElement).value
-  draft.sortBy = sortBy
+function quickSort(sortBy: string) {
   emit('apply', { ...draft, search: draft.search.trim(), sortBy })
 }
 function submit() { emit('apply', { ...draft, search: draft.search.trim() }); advanced.value = false }
@@ -100,12 +98,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <button type="button" :aria-pressed="acclaimed" @click="preset('acclaimed')">口碑佳作</button>
         </div>
         <div class="toolbar-right">
-          <label class="quick-sort">
-            <span class="sr-only">快速排序</span>
-            <select aria-label="快速排序" :value="filters.sortBy" @change="quickSort">
-              <option v-for="sort in sorts" :key="sort.value" :value="sort.value">{{ sort.label }}</option>
-            </select>
-          </label>
+          <AppSelect variant="toolbar" aria-label="快速排序" :model-value="filters.sortBy" @update:model-value="quickSort">
+            <option v-for="sort in sorts" :key="sort.value" :value="sort.value">{{ sort.label }}</option>
+          </AppSelect>
           <button class="text-button filters-toggle" type="button" :aria-expanded="advanced" aria-controls="catalog-advanced" @click="advanced = !advanced">
             <AppIcon name="filter" /><span>筛选</span><span v-if="activeFilters" class="badge badge-accent">{{ activeFilters }}</span>
           </button>
@@ -114,18 +109,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div v-show="advanced" id="catalog-advanced" class="advanced-filters">
         <div class="filter-grid">
           <label class="field" for="catalog-tag1">主分类
-            <select id="catalog-tag1" v-model="draft.tag1" @change="draft.tag2 = ''">
+            <AppSelect id="catalog-tag1" v-model="draft.tag1" @change="draft.tag2 = ''">
               <option value="">全部分类</option>
               <option v-if="draft.tag1 && !categories.some(c => c.name === draft.tag1)" :value="draft.tag1">{{ draft.tag1 }}</option>
               <option v-for="category in categories" :key="category.name" :value="category.name">{{ category.name }}</option>
-            </select>
+            </AppSelect>
           </label>
           <label class="field" for="catalog-tag2">副分类
-            <select id="catalog-tag2" v-model="draft.tag2">
+            <AppSelect id="catalog-tag2" v-model="draft.tag2">
               <option value="">全部副分类</option>
               <option v-if="draft.tag2 && !subcategories.includes(draft.tag2)" :value="draft.tag2">{{ draft.tag2 }}</option>
               <option v-for="name in subcategories" :key="name" :value="name">{{ name }}</option>
-            </select>
+            </AppSelect>
           </label>
           <fieldset class="score-range">
             <legend>评分范围</legend>
@@ -136,21 +131,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </div>
           </fieldset>
           <label class="field" for="catalog-min-popularity">最少评价人数
-            <select id="catalog-min-popularity" v-model="draft.minPopularity">
+            <AppSelect id="catalog-min-popularity" v-model="draft.minPopularity">
               <option v-if="customPopularity" :value="draft.minPopularity">至少 {{ draft.minPopularity }} 人评价</option>
               <option v-for="item in popularities" :key="item.value" :value="item.value">{{ item.label }}</option>
-            </select>
+            </AppSelect>
           </label>
           <label class="field" for="catalog-words">作品字数
-            <select id="catalog-words" v-model="wordRange">
+            <AppSelect id="catalog-words" v-model="wordRange">
               <option v-if="customWords" :value="wordRange">自定字数范围</option>
               <option v-for="range in words" :key="range.value" :value="range.value">{{ range.label }}</option>
-            </select>
+            </AppSelect>
           </label>
           <label class="field" for="catalog-sort">排序
-            <select id="catalog-sort" v-model="draft.sortBy">
+            <AppSelect id="catalog-sort" v-model="draft.sortBy">
               <option v-for="sort in sorts" :key="sort.value" :value="sort.value">{{ sort.label }}</option>
-            </select>
+            </AppSelect>
           </label>
         </div>
         <div class="filter-actions">
@@ -172,7 +167,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 1px 2px rgba(28, 25, 23, .03);
 }
-.search-bar:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
+.search-bar:focus-within { border-color: var(--accent); }
 .search-bar > .app-icon { color: var(--muted); width: 18px; height: 18px; }
 .search-bar input[type=search] { border: 0; flex: 1; min-width: 0; height: 48px; padding-inline: 0; background: transparent; color: var(--ink); font-size: 16px; }
 .search-bar input[type=search]:focus-visible { outline: none; }
@@ -184,22 +179,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   color: var(--muted); border-radius: var(--radius-sm); font-size: 13px; transition: background-color .15s, color .15s, border-color .15s;
 }
 .presets button:hover { border-color: var(--line); background: var(--surface); color: var(--accent); }
-.presets button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 600; }
+.presets button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .toolbar-right { display: flex; align-items: center; gap: 8px; }
-.quick-sort select {
-  min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); background: var(--surface);
-  color: var(--ink); border-radius: var(--radius-sm); font-size: 13px;
-}
-.filters-toggle { font-size: 13px; gap: 5px; white-space: nowrap; }
+.filters-toggle { font-size: 14px; gap: 5px; white-space: nowrap; }
 .filters-toggle .app-icon { width: 18px; height: 18px; }
 .advanced-filters {
   margin-top: 12px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); box-shadow: var(--shadow-card);
 }
 .field { display: grid; gap: 7px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
-.advanced-filters input[type=number], .advanced-filters select {
-  width: 100%; min-width: 0; height: 46px; padding: 8px 10px; border: 1px solid var(--line);
-  background: var(--surface); color: var(--ink); border-radius: var(--radius-sm); font: 15px var(--sans);
+.advanced-filters input[type=number] {
+  width: 100%; min-width: 0; height: 42px; padding: 8px 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); border-radius: var(--radius-sm); font: 14px var(--sans);
 }
 .filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .score-range { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -210,23 +201,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .content-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--ink); cursor: pointer; }
 .content-check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .submit-actions { display: flex; gap: 16px; align-items: center; }
+@media (max-width: 760px) { .advanced-filters input[type=number] { height: 44px; font-size: 16px; } }
 @media (max-width: 860px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
+  .toolbar-right { width: 100%; justify-content: space-between; }
   .search-bar { min-height: 44px; padding: 0 12px; }
   .search-bar input[type=search] { height: 42px; font-size: 15px; }
   .filter-toolbar { gap: 8px; margin-top: 10px; }
   .presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .presets::-webkit-scrollbar { display: none; }
   .presets button { min-height: 34px; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
-  .quick-sort select { min-height: 34px; padding: 4px 8px; font-size: 12.5px; }
-  .filters-toggle { min-height: 34px; padding: 4px 6px; font-size: 12.5px; }
+  .filters-toggle { min-height: 44px; padding: 4px 6px; }
 }
 @media (max-width: 480px) {
   .advanced-filters { padding: 16px; }
   .filter-grid { gap: 14px 10px; }
-  .score-range { grid-column: span 2; }
-  .toolbar-right { width: 100%; justify-content: space-between; }
+  .score-range,.field[for=catalog-min-popularity],.field[for=catalog-words],.field[for=catalog-sort] { grid-column: 1 / -1; }
   .submit-actions { width: 100%; justify-content: space-between; }
-  .advanced-filters input[type=number], .advanced-filters select { font-size: 16px; }
+}
+@media (max-width: 359px) {
+  .filter-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

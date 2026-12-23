@@ -40,6 +40,7 @@ const description = computed(() => props.kind === 'author' ? '这位作者在书
 </template>
 
 <style scoped>
+.catalog-root-heading { align-items: center; }
 .back-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; text-decoration: none; }.catalog-results { margin-top: 16px; }
 .result-summary { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 16px; margin-bottom: 14px; font-size: 12px; color: var(--muted); }.result-summary p { margin: 0; line-height: 1.7; }
 </style>

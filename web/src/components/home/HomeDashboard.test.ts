@@ -31,8 +31,11 @@ it('renders the 5-section home flow with banner dots, reading progress, recommen
   const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
   try {
     await vi.waitFor(() => expect(wrapper.text()).toContain('阅读记录'))
-    expect(wrapper.findAll('.continue-card')).toHaveLength(2)
-    expect(wrapper.get('.continue-card').attributes('href')).toBe('/read/42')
+    expect(wrapper.findAll('.resume')).toHaveLength(1)
+    expect(wrapper.get('.history').attributes('href')).toBe('/bookshelf?view=reading')
+    expect(wrapper.text()).not.toContain('第三本')
+    expect(wrapper.get('.featured-main').element.firstElementChild?.classList.contains('featured-cover')).toBe(true)
+    expect(wrapper.get('.resume').attributes('href')).toBe('/read/42')
     expect(wrapper.text()).toContain('第 7 章 · 已读 71%')
 
     // Banner interactions: step next and click dot indicator

@@ -189,3 +189,21 @@ it('retries failures and clears catalog and category data when the session expir
     expect(wrapper.find('.category-directory').exists()).toBe(false)
   } finally { wrapper.unmount() }
 })
+
+it('快速排序独立于筛选计数，保留筛选条件并同步前进后退', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => response(path === '/api/v1/categories' ? categories : page(1))))
+  const { wrapper, router } = await render('/library?tag1=奇幻&page=3')
+  try {
+    const select = wrapper.get('select[aria-label="快速排序"]')
+    expect(wrapper.findAll('.app-select select')).toHaveLength(6)
+    expect(wrapper.get('.filters-toggle .badge').text()).toBe('1')
+    await select.setValue('latest')
+    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ tag1: '奇幻', sortBy: 'latest' }))
+    expect(wrapper.get('.filters-toggle .badge').text()).toBe('1')
+    expect((wrapper.get('#catalog-sort').element as HTMLSelectElement).value).toBe('latest')
+    router.back()
+    await vi.waitFor(() => expect((select.element as HTMLSelectElement).value).toBe('score'))
+    router.forward()
+    await vi.waitFor(() => expect((select.element as HTMLSelectElement).value).toBe('latest'))
+  } finally { wrapper.unmount() }
+})
