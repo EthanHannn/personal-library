@@ -36,7 +36,7 @@ function active(path: string) {
 <template>
   <nav class="app-navigation" @keydown="moveFocus" aria-label="主导航">
     <RouterLink v-for="item in items" :key="item.to" v-slot="{ href, navigate }" :to="item.to" custom>
-      <a :href="href" :aria-label="'accessible' in item ? item.accessible : item.label" :aria-current="active(item.to) ? 'page' : undefined" @click="navigate"><span class="nav-symbol"><AppIcon :name="item.icon" /></span><span>{{ item.label }}</span></a>
+      <a :href="href" :title="item.label" :aria-label="'accessible' in item ? item.accessible : item.label" :aria-current="active(item.to) ? 'page' : undefined" @click="navigate"><span class="nav-symbol"><AppIcon :name="item.icon" /></span><span>{{ item.label }}</span></a>
     </RouterLink>
   </nav>
 </template>

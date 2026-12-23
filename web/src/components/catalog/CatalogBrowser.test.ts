@@ -40,7 +40,7 @@ it('starts with all holdings and submits filters together with a fresh page', as
     expect(wrapper.get('.filters-toggle').attributes('aria-expanded')).toBe('false')
     await wrapper.get('.filters-toggle').trigger('click')
     expect(wrapper.get('#catalog-advanced').isVisible()).toBe(true)
-    await wrapper.get('#catalog-sort').setValue('words')
+    expect(wrapper.findAll('#catalog-sort')).toHaveLength(1)
     await wrapper.get('#catalog-min-popularity').setValue('50')
     await wrapper.get('#catalog-words').setValue('500001,1000000')
     expect(fetch).toHaveBeenCalledTimes(calls)
@@ -49,7 +49,7 @@ it('starts with all holdings and submits filters together with a fresh page', as
     expect(wrapper.get('.filters-toggle').attributes('aria-expanded')).toBe('false')
     expect(router.currentRoute.value.query.page).toBeUndefined()
     const last = params(fetch.mock.calls.at(-1)![0])
-    expect(last.get('page')).toBe('1'); expect(last.get('sortBy')).toBe('words')
+    expect(last.get('page')).toBe('1'); expect(last.get('sortBy')).toBe('score')
     expect(last.get('minPopularity')).toBe('50')
     expect(last.get('minWords')).toBe('500001'); expect(last.get('maxWords')).toBe('1000000')
     await wrapper.get('.presets button:nth-child(2)').trigger('click')
@@ -195,7 +195,7 @@ it('快速排序独立于筛选计数，保留筛选条件并同步前进后退'
   const { wrapper, router } = await render('/library?tag1=奇幻&page=3')
   try {
     const select = wrapper.get('select[aria-label="快速排序"]')
-    expect(wrapper.findAll('.app-select select')).toHaveLength(6)
+    expect(wrapper.findAll('.app-select select')).toHaveLength(5)
     expect(wrapper.get('.filters-toggle .badge').text()).toBe('1')
     await select.setValue('latest')
     await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ tag1: '奇幻', sortBy: 'latest' }))
@@ -205,5 +205,25 @@ it('快速排序独立于筛选计数，保留筛选条件并同步前进后退'
     await vi.waitFor(() => expect((select.element as HTMLSelectElement).value).toBe('score'))
     router.forward()
     await vi.waitFor(() => expect((select.element as HTMLSelectElement).value).toBe('latest'))
+  } finally { wrapper.unmount() }
+})
+
+it('收起后丢弃未提交的分类，排序与预设只使用已应用条件', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => response(path === '/api/v1/categories' ? categories : page(1))))
+  const { wrapper, router } = await render()
+  try {
+    await vi.waitFor(() => expect(wrapper.find('#catalog-tag1 option[value="奇幻"]').exists()).toBe(true))
+    await wrapper.get('.filters-toggle').trigger('click')
+    await wrapper.get('#catalog-tag1').setValue('奇幻')
+    await wrapper.get('.filters-toggle').trigger('click')
+    await wrapper.get('#catalog-sort').setValue('latest')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.sortBy).toBe('latest'))
+    expect(router.currentRoute.value.query.tag1).toBeUndefined()
+    await wrapper.get('.filters-toggle').trigger('click')
+    expect((wrapper.get('#catalog-tag1').element as HTMLSelectElement).value).toBe('')
+    await wrapper.get('#catalog-tag1').setValue('科幻')
+    await wrapper.get('.presets button:nth-child(2)').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.minScore).toBe('7.5'))
+    expect(router.currentRoute.value.query.tag1).toBeUndefined()
   } finally { wrapper.unmount() }
 })

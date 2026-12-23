@@ -9,7 +9,6 @@ withDefaults(defineProps<{ books: (Book & Partial<Pick<CatalogBook, 'popularity'
 </template>
 
 <style scoped>
-.book-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(20px, 3vw, 44px); }
-@media (max-width: 1050px) { .book-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.book-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 288px), 1fr)); gap: 0 clamp(20px, 3vw, 44px); }
 @media (max-width: 660px) { .book-list { grid-template-columns: minmax(0, 1fr); } }
 </style>

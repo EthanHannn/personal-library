@@ -15,14 +15,14 @@ const { data } = useRequest<Identity>('/api/v1/me')
       <SiteNavigation />
       <div class="header-actions">
         <ThemeSwitcher />
-        <a v-if="data" class="portal-link" :href="data.portalUrl"><AppIcon name="arrow-left" /><span>返回门户</span></a>
+        <a v-if="data" class="portal-link" aria-label="返回门户" title="返回门户" :href="data.portalUrl"><AppIcon name="arrow-left" /><span>返回门户</span></a>
       </div>
     </div>
   </header>
 </template>
 
 <style scoped>
-.site-header { position: fixed; inset: 0 auto 0 0; width: 212px; z-index: 15; background: var(--paper); border-right: 1px solid var(--line); }
+.site-header { position: fixed; inset: 0 auto 0 0; width: var(--rail-width, 212px); z-index: 15; background: var(--paper); border-right: 1px solid var(--line); }
 .header-inner { display: flex; flex-direction: column; height: 100%; padding: 22px 14px 18px; gap: 28px; }
 .brand,.portal-link { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 8px 12px; text-decoration: none; }
 .brand { color: var(--accent); font-size: 18px; font-weight: 650; }
@@ -33,6 +33,11 @@ const { data } = useRequest<Identity>('/api/v1/me')
 @media (min-width: 881px) and (max-height: 510px) {
   .header-inner { gap: 8px; padding-block: 6px; }
   .header-inner :deep(.app-navigation) { overflow-y: auto; }
+}
+@media (min-width: 881px) and (max-width: 1120px) {
+  .brand-name,.portal-link span,:deep(.theme-trigger-label),:deep(.app-navigation a > span:last-child) { display: none; }
+  .brand,.portal-link,:deep(.theme-trigger),:deep(.app-navigation a) { justify-content: center; padding-inline: 0; }
+  .header-inner { padding-inline: 12px; }
 }
 @media (max-width: 880px) {
   .site-header { position: sticky; top: 0; width: 100%; border: none; background: var(--surface); }

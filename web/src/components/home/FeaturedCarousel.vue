@@ -57,6 +57,8 @@ function step(delta: number) {
 </template>
 
 <style scoped>
+.featured { max-width: 1056px; }
+.featured .section-heading { justify-content: flex-start; gap: 18px; }
 .featured-controls,.featured-dot,.featured-actions,.featured-meta,.featured-rating { display: flex; align-items: center; }
 .featured-controls { color: var(--muted); }
 .featured-controls .icon-button { width: 36px; height: 36px; }
@@ -77,7 +79,7 @@ function step(delta: number) {
 .featured-meta :first-child { color: var(--ink); font-weight: 500; }
 .featured-meta a:hover { color: var(--accent); text-decoration: underline; }
 .featured-rating strong { font-size: 17px; color: var(--accent); }
-.featured-intro { grid-row: 2; align-self: start; max-width: 50em; margin: 0; font-size: 15px; line-height: 1.85; -webkit-line-clamp: 3; }
+.featured-intro { grid-row: 2; align-self: start; max-width: 40em; margin: 0; font-size: 15px; line-height: 1.85; -webkit-line-clamp: 3; }
 .featured-actions { grid-row: 3; gap: 18px; align-self: end; }
 .featured-actions .text-button { color: var(--muted); gap: 2px; }
 .featured-actions .app-icon { width: 16px; }

@@ -42,10 +42,10 @@ function openCard(event: MouseEvent) {
   border-bottom: 1px solid var(--line);
 }
 .book-card:is(:hover,:focus-within) .book-title { color: var(--accent); }
-.book-spine { flex: 0 0 66px; align-self: flex-start; display: block; text-decoration: none; }
+.book-spine { flex: 0 0 76px; align-self: flex-start; display: block; text-decoration: none; }
 .book-info { min-width: 0; flex: 1; }
 .book-title {
-  margin: 0; font: 650 16.5px/1.4 var(--serif); color: var(--ink); overflow-wrap: anywhere;
+  margin: 0; font: 650 18px/1.45 var(--serif); color: var(--ink); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .book-title a, .book-sub a { color: inherit; text-decoration: none; }
@@ -55,11 +55,11 @@ function openCard(event: MouseEvent) {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 9px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
-.book-score { color: var(--accent); font-weight: 600; }
+.book-score { color: var(--ink); font-weight: 500; }
 @media (max-width: 600px) {
   .book-card { padding-block: 14px; gap: 14px; }
-  .book-spine { flex-basis: 60px; }
-  .book-title { font-size: 15.5px; line-height: 1.38; }
+  .book-spine { flex-basis: 64px; }
+  .book-title { font-size: 17px; line-height: 1.38; }
   .book-sub { font-size: 12px; }
 }
 @media (max-width: 360px) {

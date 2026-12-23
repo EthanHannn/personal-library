@@ -10,7 +10,7 @@ const recBook: Book = { id: 55, title: '推荐好书', author: '作者', tag1: '
 const catBook: Book = { id: 66, title: '科幻佳作', author: '科幻作家', tag1: '科幻', tag2: '星际', wordCount: 200000, chapterCount: 20, score: 9.1, popularity: 210, hasContent: true }
 const home: HomeData = {
   stats: { books: 120, readable: 60, authors: 80, categories: 6 },
-  featured: [{ ...book, xiancaoCount: 40 }, { ...book, id: 43, title: '第二本', xiancaoCount: 80 }],
+  featured: [{ ...book, xiancaoCount: 12 }, { ...book, id: 45, title: '另一本', xiancaoCount: 40 }, { ...book, id: 43, title: '第二本', xiancaoCount: 80 }],
   highRated: [book],
   latest: [book],
   reading: [
@@ -36,6 +36,9 @@ it('renders the 5-section home flow with banner dots, reading progress, recommen
     expect(wrapper.text()).not.toContain('第三本')
     expect(wrapper.get('.featured-main').element.firstElementChild?.classList.contains('featured-cover')).toBe(true)
     expect(wrapper.get('.resume').attributes('href')).toBe('/read/42')
+    expect(wrapper.find('.reading + .featured').exists()).toBe(true)
+    expect(wrapper.find('.featured a[href="/read/42"]').exists()).toBe(false)
+    expect(wrapper.find('#high-rated-title').exists()).toBe(false)
     expect(wrapper.text()).toContain('第 7 章 · 已读 71%')
 
     // Banner interactions: step next and click dot indicator
@@ -44,7 +47,7 @@ it('renders the 5-section home flow with banner dots, reading progress, recommen
     expect(wrapper.get('h1').text()).toBe('第二本')
     expect(wrapper.get('.featured-actions a').attributes('href')).toBe('/read/43')
     await wrapper.findAll('.featured-dot')[0]!.trigger('click')
-    expect(wrapper.get('h1').text()).toBe('第一本')
+    expect(wrapper.get('h1').text()).toBe('另一本')
 
     // Personalized recommendations
     expect(wrapper.text()).toContain('为你推荐')

@@ -225,9 +225,14 @@ h2, h3 { text-wrap: balance; overflow-wrap: anywhere; }
 .skip-link { position: fixed; left: 12px; top: -80px; z-index: 30; padding: 12px 16px; border-radius: 8px; background: var(--accent); color: #ffffff; text-decoration: none; }
 .skip-link:focus { top: 12px; }
 @media (min-width: 881px) {
-  #app:has(> .site-header) { padding-inline-start: 212px; }
-  .page { padding: 30px clamp(24px, 4vw, 68px) 52px; max-width: 1360px; }
+  #app:has(> .site-header) { padding-inline-start: var(--rail-width, 212px); }
+  .page {
+    margin-inline: 0 auto; max-width: 1580px;
+    padding: 28px clamp(24px, 4vw, 68px) 52px clamp(28px, max(4vw, 10vw - 86px), 156px);
+  }
+  .page:has(.catalog-filters) { max-width: 1780px; }
 }
+@media (min-width: 881px) and (max-width: 1120px) { :root { --rail-width: 72px; } }
 @media (max-width: 880px) {
   .page:not([data-embed=app] *) { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .page h1:not(.featured-title) { font-size: 19px; }

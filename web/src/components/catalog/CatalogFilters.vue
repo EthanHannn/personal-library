@@ -48,19 +48,28 @@ const all = computed(() => props.filters.minScore === '0' && props.filters.maxSc
 const featured = computed(() => props.filters.minScore === '7.5' && props.filters.maxScore === '10' && props.filters.minPopularity === '0' && props.filters.onlyContent === '1')
 const acclaimed = computed(() => props.filters.minScore === '8' && props.filters.maxScore === '10' && props.filters.minPopularity === '20' && props.filters.onlyContent === '1')
 
+function closeFilters() {
+  const search = draft.search
+  Object.assign(draft, props.filters, { search })
+  advanced.value = false
+}
+
 function preset(kind: 'all' | 'high' | 'acclaimed') {
   if (kind === 'all') {
-    emit('apply', { ...draft, minScore: '0', maxScore: '10', minPopularity: '0', onlyContent: '0' })
+    emit('apply', { ...props.filters, minScore: '0', maxScore: '10', minPopularity: '0', onlyContent: '0' })
   } else if (kind === 'high') {
-    emit('apply', { ...draft, minScore: '7.5', maxScore: '10', minPopularity: '0', onlyContent: '1' })
+    emit('apply', { ...props.filters, minScore: '7.5', maxScore: '10', minPopularity: '0', onlyContent: '1' })
   } else {
-    emit('apply', { ...draft, minScore: '8', maxScore: '10', minPopularity: '20', onlyContent: '1', sortBy: 'score' })
+    emit('apply', { ...props.filters, minScore: '8', maxScore: '10', minPopularity: '20', onlyContent: '1', sortBy: 'score' })
   }
 }
 function quickSort(sortBy: string) {
-  emit('apply', { ...draft, search: draft.search.trim(), sortBy })
+  emit('apply', { ...props.filters, sortBy })
 }
-function submit() { emit('apply', { ...draft, search: draft.search.trim() }); advanced.value = false }
+function submit() {
+  emit('apply', { ...(advanced.value ? draft : props.filters), search: draft.search.trim() })
+  advanced.value = false
+}
 function reset() { Object.assign(draft, defaults); emit('reset') }
 
 function onKeydown(event: KeyboardEvent) {
@@ -98,10 +107,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <button type="button" :aria-pressed="acclaimed" @click="preset('acclaimed')">口碑佳作</button>
         </div>
         <div class="toolbar-right">
-          <AppSelect variant="toolbar" aria-label="快速排序" :model-value="filters.sortBy" @update:model-value="quickSort">
+          <AppSelect id="catalog-sort" variant="toolbar" aria-label="快速排序" :model-value="filters.sortBy" @update:model-value="quickSort">
             <option v-for="sort in sorts" :key="sort.value" :value="sort.value">{{ sort.label }}</option>
           </AppSelect>
-          <button class="text-button filters-toggle" type="button" :aria-expanded="advanced" aria-controls="catalog-advanced" @click="advanced = !advanced">
+          <button class="text-button filters-toggle" type="button" :aria-expanded="advanced" aria-controls="catalog-advanced" @click="advanced ? closeFilters() : advanced = true">
             <AppIcon name="filter" /><span>筛选</span><span v-if="activeFilters" class="badge badge-accent">{{ activeFilters }}</span>
           </button>
         </div>
@@ -140,11 +149,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             <AppSelect id="catalog-words" v-model="wordRange">
               <option v-if="customWords" :value="wordRange">自定字数范围</option>
               <option v-for="range in words" :key="range.value" :value="range.value">{{ range.label }}</option>
-            </AppSelect>
-          </label>
-          <label class="field" for="catalog-sort">排序
-            <AppSelect id="catalog-sort" v-model="draft.sortBy">
-              <option v-for="sort in sorts" :key="sort.value" :value="sort.value">{{ sort.label }}</option>
             </AppSelect>
           </label>
         </div>
@@ -189,6 +193,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .content-check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .submit-actions { display: flex; gap: 16px; align-items: center; }
 @media (max-width: 860px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 880px) {
+  .filter-actions {
+    position: sticky; bottom: calc(64px + max(6px, env(safe-area-inset-bottom)));
+    z-index: 2; background: var(--surface); padding-block: 10px;
+  }
+  .filter-grid :is(select, input) { scroll-margin-block: 72px 196px; }
+}
 @media (max-width: 600px) {
   .toolbar-right { width: 100%; justify-content: space-between; }
   .filter-toolbar { gap: 8px; margin-top: 10px; }
@@ -199,8 +210,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
 @media (max-width: 480px) {
   .filter-grid { gap: 14px 10px; }
-  .score-range,.field[for=catalog-min-popularity],.field[for=catalog-words],.field[for=catalog-sort] { grid-column: 1 / -1; }
+  .score-range,.field[for=catalog-min-popularity],.field[for=catalog-words] { grid-column: 1 / -1; }
   .submit-actions { width: 100%; justify-content: space-between; }
+  .filter-actions { gap: 2px; margin-top: 10px; }
+  .content-check { min-height: 36px; }
 }
 @media (max-width: 359px) {
   .filter-grid { grid-template-columns: minmax(0, 1fr); }
