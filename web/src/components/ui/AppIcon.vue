@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-const props = defineProps<{ name: 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' | 'palette' | 'check' | 'play' | 'pause' | 'stop' }>()
+const props = defineProps<{ name: 'book' | 'home' | 'library' | 'shelf' | 'search' | 'user' | 'arrow-left' | 'chevron-left' | 'chevron-right' | 'close' | 'filter' | 'locate' | 'list' | 'settings' | 'headphones' | 'briefcase' | 'sparkles' | 'upload' | 'refresh' | 'palette' | 'check' | 'play' | 'pause' | 'stop' }>()
 const paths: Record<string, string[]> = {
+  book: ['M12 6c-3-2-6-2-10-2v15c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2v15'],
   home: ['m3 10 9-7 9 7', 'M5 9v11h5v-6h4v6h5V9'],
   library: ['M4 4h4v16H4z', 'M10 4h4v16h-4z', 'm17 4 4 15-4 1-4-15'],
   shelf: ['M5 4h14v17l-7-4-7 4z'],

@@ -1,6 +1,8 @@
 import { computed, shallowRef } from 'vue'
 
 export type ThemeId =
+  | 'mulberry'
+  | 'graphite'
   | 'cobalt'
   | 'editorial-ink'
   | 'nordic-slate'
@@ -11,20 +13,21 @@ export type ThemeId =
 export interface ThemeOption {
   id: ThemeId
   name: string
-  tagline: string
   themeColor: string
 }
 
-export const DEFAULT_THEME: ThemeId = 'cobalt'
+export const DEFAULT_THEME: ThemeId = 'mulberry'
 const THEME_KEY = 'suite_theme'
 
 export const THEMES: readonly ThemeOption[] = [
-  { id: 'cobalt', name: '晴空靛蓝', tagline: '现代知性 · 默认', themeColor: '#f6f7f9' },
-  { id: 'editorial-ink', name: '暖纸墨黑', tagline: '独立出版 · 画册感', themeColor: '#f7f5f0' },
-  { id: 'nordic-slate', name: '雾蓝黛青', tagline: '静谧阅读 · 冷静', themeColor: '#f5f7f8' },
-  { id: 'terracotta', name: '陶土暖杏', tagline: '温润书卷 · 松弛', themeColor: '#f9f6f2' },
-  { id: 'iris', name: '暮紫丁香', tagline: '轻盈现代 · 明快', themeColor: '#f7f7fa' },
-  { id: 'pine', name: '经典松绿', tagline: '沉静松林 · 深卡', themeColor: '#f7f6f2' },
+  { id: 'mulberry', name: '桑葚', themeColor: '#fffdfc' },
+  { id: 'graphite', name: '石墨', themeColor: '#fff' },
+  { id: 'pine', name: '松绿', themeColor: '#ffffff' },
+  { id: 'cobalt', name: '靛蓝', themeColor: '#ffffff' },
+  { id: 'editorial-ink', name: '暖墨', themeColor: '#ffffff' },
+  { id: 'nordic-slate', name: '雾蓝', themeColor: '#ffffff' },
+  { id: 'terracotta', name: '陶土', themeColor: '#ffffff' },
+  { id: 'iris', name: '暮紫', themeColor: '#ffffff' },
 ]
 
 const VALID_IDS = new Set<string>(THEMES.map(t => t.id))
@@ -41,7 +44,7 @@ function readCookie(name: string): string | null {
   for (const part of document.cookie.split(';')) {
     const item = part.trim()
     if (item.startsWith(prefix)) {
-      return decodeURIComponent(item.slice(prefix.length))
+      return item.slice(prefix.length)
     }
   }
   return null
@@ -54,7 +57,7 @@ function readStoredTheme(): ThemeId {
     const fromStorage = localStorage.getItem(THEME_KEY)
     if (isValidTheme(fromStorage)) return fromStorage
   } catch {
-    // Ignore storage access errors in restricted contexts
+    // 受限环境下使用默认配色
   }
   return DEFAULT_THEME
 }
@@ -63,7 +66,7 @@ function persistTheme(id: ThemeId) {
   try {
     localStorage.setItem(THEME_KEY, id)
   } catch {
-    // Ignore storage access errors
+    // 存储不可用时保持当前配色
   }
   if (typeof document !== 'undefined') {
     const host = typeof location !== 'undefined' ? location.hostname : ''

@@ -20,9 +20,9 @@ afterEach(() => {
   document.cookie = 'suite_theme=; Path=/; Max-Age=0'
 })
 
-it('initializes with cobalt default, switches themes with persistence, and closes on Escape', async () => {
+it('initializes with mulberry default, switches themes with persistence, and closes on Escape', async () => {
   initTheme()
-  expect(document.documentElement.dataset.theme).toBe('cobalt')
+  expect(document.documentElement.dataset.theme).toBe('mulberry')
 
   const wrapper = mount(ThemeSwitcher, { attachTo: document.body })
   try {
@@ -32,21 +32,21 @@ it('initializes with cobalt default, switches themes with persistence, and close
     await trigger.trigger('click')
     expect(trigger.attributes('aria-expanded')).toBe('true')
     const options = wrapper.findAll('button[role="menuitemradio"]')
-    expect(options).toHaveLength(6)
+    expect(options).toHaveLength(8)
 
     // Switch to editorial-ink
-    await options[1]!.trigger('click')
+    await options[4]!.trigger('click')
     expect(document.documentElement.dataset.theme).toBe('editorial-ink')
     expect(localStorage.getItem('suite_theme')).toBe('editorial-ink')
-    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#f7f5f0')
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#ffffff')
     expect(trigger.attributes('aria-expanded')).toBe('false')
 
     // Reopen and switch to pine
     await trigger.trigger('click')
-    await wrapper.findAll('button[role="menuitemradio"]')[5]!.trigger('click')
+    await wrapper.findAll('button[role="menuitemradio"]')[2]!.trigger('click')
     expect(document.documentElement.dataset.theme).toBe('pine')
     expect(localStorage.getItem('suite_theme')).toBe('pine')
-    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#f7f6f2')
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#ffffff')
 
     // Reopen and close with Escape
     await trigger.trigger('click')

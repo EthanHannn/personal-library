@@ -26,16 +26,16 @@ function active(path: string) {
 </template>
 
 <style scoped>
-.app-navigation { display: flex; gap: 6px; align-items: center; }
+.app-navigation { display: flex; flex-direction: column; gap: 4px; }
 .app-navigation a {
-  display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 8px 14px;
-  color: var(--muted); font-size: 14px; text-decoration: none; border-radius: var(--radius-sm);
+  display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 8px 12px;
+  color: var(--ink); font-size: 14px; text-decoration: none; border-radius: var(--radius-sm);
   transition: color .15s, background-color .15s;
 }
 .app-navigation a:hover { color: var(--accent); background: var(--accent-soft); }
 .app-navigation a[aria-current=page] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .nav-symbol { display: flex; align-items: center; justify-content: center; }
-@media (max-width: 760px) {
+@media (max-width: 880px) {
   .app-navigation {
     position: fixed; z-index: 20; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
     padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));

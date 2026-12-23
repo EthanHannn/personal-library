@@ -15,7 +15,7 @@ function select(index: number) { selected.value = index }
 <template>
   <section class="featured" aria-label="书房精选" aria-roledescription="轮播" @keydown.left="books.length > 1 && step(-1)" @keydown.right="books.length > 1 && step(1)">
     <header class="featured-heading">
-      <span class="featured-kicker"><AppIcon name="sparkles" /><span>书房精选</span></span>
+      <span class="featured-kicker">书房精选</span>
       <div v-if="books.length > 1" class="featured-controls">
         <button class="icon-button" aria-label="上一本精选" @click="step(-1)"><AppIcon name="chevron-left" /></button>
         <span class="tabular">{{ selected + 1 }} / {{ books.length }}</span>
@@ -33,7 +33,7 @@ function select(index: number) { selected.value = index }
             <RouterLink v-if="book.tag2" class="featured-tag" :to="`/category/${encodeURIComponent(book.tag2)}`">{{ book.tag2 }}</RouterLink>
             <span v-if="book.wordCount" class="featured-words tabular">{{ (book.wordCount / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) }} 万字</span>
           </div>
-          <p class="featured-intro">{{ book.intro || '打开书页，开始一段新的阅读。' }}</p>
+          <p v-if="book.intro" class="featured-intro">{{ book.intro }}</p>
           <div class="featured-rating">
             <span class="featured-score tabular"><strong>{{ book.score.toFixed(1) }}</strong> 分</span>
             <span v-if="book.popularity" class="featured-stat tabular">{{ book.popularity.toLocaleString() }} 人评</span>
@@ -76,35 +76,16 @@ function select(index: number) { selected.value = index }
 </template>
 
 <style scoped>
-@keyframes featured-fade-in {
-  from { opacity: .35; transform: translateY(2px); }
-  to { opacity: 1; transform: none; }
-}
-.featured {
-  position: relative;
-  overflow: hidden;
-  border-radius: 20px;
-  padding: 18px 32px 26px;
-  color: var(--banner-ink);
-  background: var(--banner-bg);
-  border: 1px solid var(--banner-border);
-  box-shadow: var(--banner-shadow);
-  transition: background .24s ease, border-color .24s ease, box-shadow .24s ease;
-}
-.featured-heading { display: flex; justify-content: space-between; align-items: center; min-height: 44px; margin-bottom: 14px; gap: 12px; }
-.featured-kicker {
-  display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
-  background: var(--banner-kicker-bg); border: 1px solid var(--banner-kicker-border);
-  color: var(--banner-kicker-ink); font-size: 12px; font-weight: 600; letter-spacing: .2px;
-}
-.featured-kicker .app-icon { width: 14px; height: 14px; }
+.featured { color: var(--ink); margin-top: var(--space-section); }
+.featured:first-child { margin-top: 0; }
+.featured-heading { display: flex; justify-content: space-between; align-items: center; min-height: 38px; margin-bottom: 12px; }
+.featured-kicker { font-size: 17px; font-weight: 600; }
 .featured-controls { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--banner-muted); }
 .featured-controls .icon-button { color: var(--banner-ink); }
 .featured-controls .icon-button:hover { background: var(--banner-ctrl-hover); color: var(--banner-ink); }
 .featured-controls .app-icon { width: 17px; height: 17px; }
 .featured-main {
   display: flex; align-items: flex-start; gap: 32px; min-height: 196px;
-  animation: featured-fade-in 180ms ease-out;
 }
 .featured-copy { flex: 1; min-width: 0; }
 .featured-title {
@@ -156,7 +137,6 @@ function select(index: number) { selected.value = index }
 .featured-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .featured-primary {
   background: var(--banner-primary-bg); color: var(--banner-primary-ink); border-color: var(--banner-primary-bg);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .10);
 }
 .featured-primary:hover:not(:disabled) {
   background: var(--banner-primary-hover); color: var(--banner-primary-ink); border-color: var(--banner-primary-hover);
@@ -175,7 +155,6 @@ function select(index: number) { selected.value = index }
 }
 .featured-dot[aria-selected=true] { width: 22px; background: var(--banner-dot-active); }
 @media (max-width: 600px) {
-  .featured { padding: 14px 16px 16px; border-radius: 16px; }
   .featured-heading { min-height: 36px; margin-bottom: 10px; }
   .featured-controls .icon-button { width: 36px; height: 36px; }
   .featured-main {
@@ -230,4 +209,8 @@ function select(index: number) { selected.value = index }
   .featured-cover { width: 68px; }
   .featured-title { font-size: 19px; }
 }
+.featured { border: none; background: transparent; padding: 0; border-radius: 0; }
+.featured-title { font-family: var(--serif); }
+.featured-primary,.featured-detail { border-radius: var(--radius-sm); }
+.featured-stat { padding-inline: 0; }
 </style>

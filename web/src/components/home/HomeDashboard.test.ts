@@ -64,9 +64,9 @@ it('keeps navigation and cold-start hints useful when no book is eligible', asyn
   const wrapper = mount(HomeDashboard, { global: { plugins: [router] } })
   try {
     await vi.waitFor(() => expect(wrapper.text()).toContain('还没有阅读记录'))
-    expect(wrapper.get('h1').text()).toBe('挑一本，慢慢读')
-    expect(wrapper.text()).toContain('为你推荐')
-    expect(wrapper.text()).toContain('自动推荐未读好书')
+    expect(wrapper.get('h1').text()).toBe('还没有阅读记录')
+    expect(wrapper.get('a[href="/library"]').text()).toBe('浏览书库')
+    expect(wrapper.find('.featured').exists()).toBe(false)
     expect(wrapper.find('a[href="/library"]').exists()).toBe(true)
     expect(wrapper.find('a[href^="/read/"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('第一本')

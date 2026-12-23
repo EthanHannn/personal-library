@@ -56,15 +56,15 @@ function formatTime(stamp?: number): string {
 </template>
 
 <style scoped>
-.continue-section { margin-top: 24px; }
+.continue-section { margin-top: 0; }
 .continue-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
 .continue-card {
-  display: flex; align-items: center; height: 100%; gap: 14px; padding: 14px 16px;
-  border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius);
+  display: flex; align-items: center; height: 100%; gap: 14px; padding: 10px 0 16px;
+  border-bottom: 1px solid var(--line);
   box-shadow: var(--shadow-card); text-decoration: none; color: inherit;
   transition: border-color .18s, transform .18s, box-shadow .18s;
 }
-.continue-card:hover { border-color: var(--accent-border-strong); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+.continue-card:hover { border-color: var(--accent-border-strong); color: var(--accent); box-shadow: var(--shadow-hover); }
 .continue-cover { width: 52px; flex-shrink: 0; }
 .continue-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .continue-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -83,7 +83,7 @@ function formatTime(stamp?: number): string {
 .inline-link .app-icon { width: 15px; height: 15px; }
 @media (max-width: 600px) {
   .continue-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .continue-card { padding: 12px 14px; gap: 12px; }
+  .continue-card { padding: 10px 0; gap: 12px; }
   .continue-cover { width: 48px; }
 }
 </style>
