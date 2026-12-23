@@ -1,3 +1,4 @@
+import { cancelRestore, scrollBehavior } from './scroll'
 import { createRouter, createWebHistory } from 'vue-router'
 
 export const router = createRouter({
@@ -15,5 +16,7 @@ export const router = createRouter({
     { path: '/read/:id(\\d+)', component: () => import('./views/ReadView.vue') },
     { path: '/:pathMatch(.*)*', component: () => import('./views/NotFoundView.vue') },
   ],
-  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  scrollBehavior,
 })
+
+router.beforeEach(() => { cancelRestore() })

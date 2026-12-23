@@ -10,6 +10,22 @@ const items = [
   { to: '/search', label: '找书', accessible: '在线找书', icon: 'search' },
   { to: '/profile', label: '我的', icon: 'user' },
 ] as const
+function moveFocus(event: KeyboardEvent) {
+  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return
+  const nav = event.currentTarget as HTMLElement
+  const links = [...nav.querySelectorAll('a')]
+  const index = links.indexOf(event.target as HTMLAnchorElement)
+  if (index < 0) return
+  const wide = getComputedStyle(nav).flexDirection === 'column' && getComputedStyle(nav).display === 'flex'
+  const before = wide ? 'ArrowUp' : 'ArrowLeft'
+  const after = wide ? 'ArrowDown' : 'ArrowRight'
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? links.length - 1 :
+    event.key === before ? (index + links.length - 1) % links.length :
+    event.key === after ? (index + 1) % links.length : -1
+  if (next < 0) return
+  event.preventDefault()
+  links[next]?.focus()
+}
 function active(path: string) {
   if (path === '/library') return /^\/(library|category|author|book)(\/|$)/.test(route.path)
   if (path === '/profile') return /^\/(profile|manage)(\/|$)/.test(route.path)
@@ -18,7 +34,7 @@ function active(path: string) {
 </script>
 
 <template>
-  <nav class="app-navigation" aria-label="主导航">
+  <nav class="app-navigation" @keydown="moveFocus" aria-label="主导航">
     <RouterLink v-for="item in items" :key="item.to" v-slot="{ href, navigate }" :to="item.to" custom>
       <a :href="href" :aria-label="'accessible' in item ? item.accessible : item.label" :aria-current="active(item.to) ? 'page' : undefined" @click="navigate"><span class="nav-symbol"><AppIcon :name="item.icon" /></span><span>{{ item.label }}</span></a>
     </RouterLink>

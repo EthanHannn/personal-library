@@ -12,7 +12,7 @@ const selection = useTemplateRef<HTMLFormElement>('selection')
 async function choose(candidate: SearchCandidate) {
   selected.value = candidate
   await nextTick()
-  selection.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  selection.value?.scrollIntoView?.({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
 }
 const { pending, error, run } = useMutation()
 const groups = computed(() => {
