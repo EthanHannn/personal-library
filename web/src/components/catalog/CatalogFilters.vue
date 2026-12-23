@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSearch from '../ui/AppSearch.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from 'vue'
 import type { Category } from '../../api'
 import type { CatalogFilters } from '../../catalog/query'
@@ -10,7 +11,7 @@ const props = defineProps<{ filters: CatalogFilters; categories: Category[] }>()
 const emit = defineEmits<{ apply: [filters: CatalogFilters]; reset: [] }>()
 const draft = reactive({ ...props.filters })
 const advanced = shallowRef(false)
-const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
+const searchInput = useTemplateRef<InstanceType<typeof AppSearch>>('searchInput')
 const activeFilters = computed(() => [
   props.filters.tag1,
   props.filters.tag2,
@@ -63,13 +64,14 @@ function submit() { emit('apply', { ...draft, search: draft.search.trim() }); ad
 function reset() { Object.assign(draft, defaults); emit('reset') }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
       event.preventDefault()
       searchInput.value?.focus()
     }
-  } else if (event.key === 'Escape' && document.activeElement === searchInput.value) {
+  } else if (event.key === 'Escape' && searchInput.value?.isFocused()) {
     if (draft.search) {
       draft.search = ''
       if (props.filters.search) submit()
@@ -85,12 +87,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <template>
   <section class="catalog-filters" aria-label="书库筛选">
     <form role="search" aria-label="搜索与筛选作品" @submit.prevent="submit" @invalid.capture="advanced = true">
-      <div class="search-bar control-search">
-        <AppIcon name="search" />
-        <label class="sr-only" for="catalog-search">书名 / 作者</label>
-        <input id="catalog-search" ref="searchInput" v-model="draft.search" type="search" maxlength="100" placeholder="搜索书名或作者…" />
+      <AppSearch id="catalog-search" ref="searchInput" v-model="draft.search" class="search-bar"
+        label="书名 / 作者" placeholder="搜索书名或作者…">
         <button class="text-button" type="submit">搜索</button>
-      </div>
+      </AppSearch>
       <div class="filter-toolbar">
         <div class="presets" role="group" aria-label="馆藏预设">
           <button type="button" :aria-pressed="all" @click="preset('all')">全部馆藏</button>

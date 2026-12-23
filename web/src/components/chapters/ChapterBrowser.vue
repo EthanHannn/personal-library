@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSearch from '../ui/AppSearch.vue'
 import { computed, nextTick, onBeforeUnmount, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useChapterDirectory } from '../../composables/useChapterDirectory'
 import AppIcon from '../ui/AppIcon.vue'
@@ -65,10 +66,10 @@ function keyboard(event: KeyboardEvent) {
 
 <template>
   <section class="chapter-browser" aria-label="选择章节">
-    <form class="directory-search control-search" role="search" aria-label="查找本书章节" @submit.prevent="search">
-      <label class="sr-only" :for="`${id}-search`">章节标题</label><AppIcon name="search" />
-      <input :id="`${id}-search`" v-model="input" type="search" maxlength="80" placeholder="搜索章节标题" />
-      <button class="directory-search-button text-button" type="submit">搜索</button>
+    <form class="directory-search" role="search" aria-label="查找本书章节" @submit.prevent="search">
+      <AppSearch :id="`${id}-search`" v-model="input" label="章节标题" :max-length="80" placeholder="搜索章节标题">
+        <button class="directory-search-button text-button" type="submit">搜索</button>
+      </AppSearch>
     </form>
     <div class="directory-tools">
       <span class="directory-total">共 {{ total.toLocaleString() }} 章</span>

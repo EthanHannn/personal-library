@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSubmit from '../ui/AppSubmit.vue'
 import AppSelect from '../ui/AppSelect.vue'
 import { computed, shallowRef } from 'vue'
 import type { Job } from '../../manage'
@@ -41,7 +42,7 @@ async function submit() {
       </div>
       <p v-if="sourceId === 'qidian'" class="muted">起点适配器只读取公开免费章节，付费章节不采集。其他网站请添加对应书源后选择。</p>
       <p class="muted">任务逐章保存进度。部分正文入库后，暂不支持自动追更或替换已有正文。</p>
-      <button class="button" :disabled="pending || !selected">{{ pending ? '正在创建…' : '开始采集并预览' }}</button>
+      <AppSubmit :pending="pending" :disabled="!selected">开始采集并预览</AppSubmit>
     </form>
   </section>
   <RequestStatus :pending="false" :error="error" @retry="submit" />

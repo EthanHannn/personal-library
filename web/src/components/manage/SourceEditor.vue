@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSubmit from '../ui/AppSubmit.vue'
 import AppSelect from '../ui/AppSelect.vue'
 import { ref, shallowRef, toRaw } from 'vue'
 import type { BookSource, SourceConfig, SourceTemplate } from '../../sources'
@@ -66,7 +67,7 @@ async function save() {
       <button type="button" class="button secondary" @click="importConfig">读取配置到表单</button>
     </details>
     <p v-if="localError" role="alert">{{ localError }}</p>
-    <div class="manage-actions"><button class="button" :disabled="pending">{{ pending ? '正在保存…' : '保存书源' }}</button><button type="button" class="text-button" :disabled="pending" @click="emit('cancel')">取消编辑</button></div>
+    <div class="manage-actions"><AppSubmit :pending="pending" pending-label="正在保存…">保存书源</AppSubmit><button type="button" class="text-button" :disabled="pending" @click="emit('cancel')">取消编辑</button></div>
     <p v-if="source" class="muted">旧任务继续使用创建时的规则版本。修改后请重新检查，并新建采集任务使用新规则。</p>
   </form>
   <RequestStatus :pending="false" :error="error" @retry="save" />

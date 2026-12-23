@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSubmit from '../ui/AppSubmit.vue'
 import AppFileDrop from '../ui/AppFileDrop.vue'
 import AppSelect from '../ui/AppSelect.vue'
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -174,7 +175,7 @@ async function submit() {
     <label>简介<textarea v-model="form.intro" rows="4" maxlength="4000" /></label>
     <p class="muted">确认预览后入库，无法覆盖或追加已有正文。</p>
     <p v-if="validation" class="form-feedback" role="alert">{{ validation }}</p>
-    <button class="button" :disabled="pending">{{ pending ? (mode === 'upload' ? (uploadSeconds > 0 ? `正在上传（已用时 ${uploadSeconds} 秒）…` : '正在上传，请稍候…') : '正在创建…') : '生成导入预览' }}</button>
+    <AppSubmit :pending="pending" :pending-label="mode === 'upload' ? (uploadSeconds > 0 ? `正在上传（已用时 ${uploadSeconds} 秒）…` : '正在上传，请稍候…') : '正在创建…'">生成导入预览</AppSubmit>
   </form>
   <RequestStatus :pending="false" :error="error" @retry="submit" />
 </template>

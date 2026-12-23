@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSearch from '../ui/AppSearch.vue'
 import AppSelect from '../ui/AppSelect.vue'
 import { ref, shallowRef } from 'vue'
 import type { Job, ManagedBook, ManagedPage } from '../../manage'
@@ -26,7 +27,7 @@ async function cover(book: ManagedBook) { const job = await action.run<Job>(`/ap
   <template v-if="data && action.error.value?.status !== 401">
     <form class="catalog-search manage-form" @submit.prevent="apply">
       <div class="form-pair">
-        <label>查找书名或作者<input v-model="search" maxlength="200" type="search" placeholder="输入书名或作者…"></label>
+        <AppSearch id="managed-search" v-model="search" label="查找书名或作者" visible-label :max-length="200" placeholder="输入书名或作者…" />
         <label>书目筛选
           <AppSelect v-model="filter" @change="after = 0">
             <option value="all">全部书目</option>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSubmit from '../ui/AppSubmit.vue'
 import AppSelect from '../ui/AppSelect.vue'
 import { ref } from 'vue'
 import type { ManagedBook } from '../../manage'
@@ -35,7 +36,7 @@ async function submit() {
         <option value="PENDING">草稿，仅在管理中显示</option>
       </AppSelect>
     </label>
-    <div class="manage-actions"><button class="button" :disabled="pending">保存书目</button><button type="button" class="button secondary" :disabled="pending" @click="emit('close')">收起</button></div>
+    <div class="manage-actions"><AppSubmit :pending="pending" pending-label="正在保存…">保存书目</AppSubmit><button type="button" class="button secondary" :disabled="pending" @click="emit('close')">收起</button></div>
   </form>
   <RequestStatus :pending="false" :error="error" @retry="submit" />
 </template>

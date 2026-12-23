@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSubmit from '../ui/AppSubmit.vue'
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
 import type { SearchCandidate, SearchSourceResult } from '../../sources'
 import type { Job } from '../../manage'
@@ -52,7 +53,7 @@ async function collect() {
         <button v-for="n in [200, 500, 1000, 5000]" :key="n" type="button" class="text-button" :aria-pressed="limit === n" @click="limit = n">{{ n === 5000 ? '全本上限 (5000)' : `${n} 章` }}</button>
       </div>
       <p class="muted">完成后先检查预览，再确认入库。部分正文入库后，暂不支持自动追加或替换。</p>
-      <div class="manage-actions"><button class="button" :disabled="pending">{{ pending ? '正在创建…' : '采集所选来源并预览' }}</button><button type="button" class="text-button" :disabled="pending" @click="selected = null">取消选择</button></div>
+      <div class="manage-actions"><AppSubmit :pending="pending">采集所选来源并预览</AppSubmit><button type="button" class="text-button" :disabled="pending" @click="selected = null">取消选择</button></div>
       <p v-if="error" role="alert">{{ error.message }}</p>
     </form>
     <article v-for="group in groups" :key="group.key" class="candidate-group">

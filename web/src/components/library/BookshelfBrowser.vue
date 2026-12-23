@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSearch from '../ui/AppSearch.vue'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { CollectionPage } from '../../api'
@@ -50,11 +51,8 @@ async function changed(bookId: number, inShelf: boolean) {
     </nav>
     <button class="text-button" :disabled="pending" @click="reload">刷新</button>
   </div>
-  <div v-if="data && data.entries.length" class="shelf-search control-search">
-    <AppIcon name="search" />
-    <label class="sr-only" for="shelf-filter">书架内筛选</label>
-    <input id="shelf-filter" v-model="filterText" type="search" maxlength="100" placeholder="在本页查找书名或作者…" />
-  </div>
+  <AppSearch v-if="data && data.entries.length" id="shelf-filter" v-model="filterText"
+    class="shelf-search" label="书架内筛选" placeholder="在本页查找书名或作者…" />
   <p class="collection-notice" role="status">{{ notice }}</p>
   <RequestStatus :pending="pending" :error="error" @retry="reload" />
   <template v-if="data">
