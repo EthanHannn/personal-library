@@ -189,18 +189,37 @@ func (a *App) content(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, block)
 }
 
-func (a *App) Content(ctx context.Context, id, idx int64, token string) (*Content, error) {
-	book, chapter, f, err := a.store.Chapter(ctx, id, idx)
-	if err != nil {
-		return nil, err
-	}
+func chapterVersion(f reader.File, chapter catalog.Chapter) string {
 	data, _ := json.Marshal(struct {
 		Decoder    string
 		File       reader.File
 		Start, End int64
 	}{reader.DecoderVersion, f, chapter.Start, chapter.End})
 	hash := sha256.Sum256(data)
-	version := hex.EncodeToString(hash[:])
+	return hex.EncodeToString(hash[:])
+}
+
+// 补章时旧章节按原字节复制，段落与字序不动，只重定位块在新文件中的偏移。
+func (a *App) RelocateBlock(id int64, old, next catalog.Chapter, before, after reader.File, p *catalog.Position) error {
+	if old.End-old.Start != next.End-next.Start || old.Index != p.ChapterIdx || chapterVersion(before, old) != p.ContentVersion {
+		return ErrCursor
+	}
+	offset, err := a.verify(p.Anchor.Block, cursor{Book: id, Chapter: old.Index, Version: p.ContentVersion})
+	if err != nil || offset < old.Start || offset >= old.End {
+		return ErrCursor
+	}
+	p.ChapterIdx = next.Index
+	p.ContentVersion = chapterVersion(after, next)
+	p.Anchor.Block = a.sign(cursor{Book: id, Chapter: next.Index, Version: p.ContentVersion, Offset: next.Start + (offset - old.Start)})
+	return nil
+}
+
+func (a *App) Content(ctx context.Context, id, idx int64, token string) (*Content, error) {
+	book, chapter, f, err := a.store.Chapter(ctx, id, idx)
+	if err != nil {
+		return nil, err
+	}
+	version := chapterVersion(f, chapter)
 	c := cursor{Book: id, Chapter: idx, Version: version}
 	offset := chapter.Start
 	if token != "" {

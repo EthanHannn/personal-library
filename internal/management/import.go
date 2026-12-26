@@ -41,15 +41,16 @@ type Source struct {
 }
 type Preview struct {
 	Metadata
-	File         reader.File  `json:"file"`
-	Words        int64        `json:"words"`
-	ChapterCount int          `json:"chapterCount"`
-	Chapters     []Chapter    `json:"chapters"`
-	Warnings     []string     `json:"warnings"`
-	BookID       int64        `json:"bookId"`
-	BookVersion  int64        `json:"bookVersion"`
-	Source       *Source      `json:"source,omitempty"`
-	Cover        *ImportCover `json:"cover,omitempty"`
+	File          reader.File  `json:"file"`
+	Words         int64        `json:"words"`
+	ChapterCount  int          `json:"chapterCount"`
+	AddedChapters int          `json:"addedChapters,omitempty"`
+	Chapters      []Chapter    `json:"chapters"`
+	Warnings      []string     `json:"warnings"`
+	BookID        int64        `json:"bookId"`
+	BookVersion   int64        `json:"bookVersion"`
+	Source        *Source      `json:"source,omitempty"`
+	Cover         *ImportCover `json:"cover,omitempty"`
 }
 
 var heading = regexp.MustCompile(`^(第[零〇一二三四五六七八九十百千万两0-9]+[章回节卷部集]|[Cc][Hh][Aa][Pp][Tt][Ee][Rr]\s+[0-9]+|序章|楔子|序言|引子|尾声|后记)(\s|[：:、.．]|$|\p{Han})`)
@@ -158,7 +159,7 @@ func (m *Manager) preview(ctx context.Context, j Job, in Input, known ...[]Chapt
 		if err := checkBookIdentity(target, p.Metadata); err != nil {
 			return p, err
 		}
-		if has != 0 {
+		if has != 0 && j.Kind != "collect" {
 			return p, fmt.Errorf("这本书已有正文，当前导入仅补充缺失正文，避免覆盖阅读进度")
 		}
 	}
@@ -201,7 +202,8 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 	if err := json.Unmarshal(j.Result, &p); err != nil {
 		return p, err
 	}
-	if p.ChapterCount < 1 || !ValidMetadata(p.Metadata) {
+	supplement := p.AddedChapters > 0
+	if p.ChapterCount < 1 || !ValidMetadata(p.Metadata) || supplement && (j.Kind != "collect" || p.BookID < 1 || p.Source == nil || p.Cover != nil) {
 		return p, ErrConflict
 	}
 	ref := p.File
@@ -226,7 +228,7 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 		if err := checkBookIdentity(target, p.Metadata); err != nil {
 			return p, err
 		}
-		if has != 0 || version != p.BookVersion {
+		if (has != 0) != supplement || version != p.BookVersion {
 			return p, ErrConflict
 		}
 		if p.Cover != nil && j.Kind == "collect" {
@@ -259,6 +261,21 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 		}
 		p.BookID, _ = r.LastInsertId()
 		if _, err = tx.ExecContext(ctx, `INSERT INTO rating_snapshots VALUES(?,0,0,0,0,0,0,0,0)`, p.BookID); err != nil {
+			return p, err
+		}
+	} else if supplement {
+		if err = m.relocateProgress(ctx, tx, j.ID, p); err != nil {
+			return p, err
+		}
+		r, err := tx.ExecContext(ctx, `UPDATE books SET chapter_count=?,word_count=?,updated_at=? WHERE id=? AND chapter_count=? AND has_content=1 AND updated_at=?`,
+			p.ChapterCount, p.Words, max(now, p.BookVersion+1), p.BookID, p.ChapterCount-p.AddedChapters, p.BookVersion)
+		if err != nil {
+			return p, err
+		}
+		if n, _ := r.RowsAffected(); n != 1 {
+			return p, ErrConflict
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE book_contents SET is_current=0 WHERE book_id=? AND is_current=1`, p.BookID); err != nil {
 			return p, err
 		}
 	} else {
@@ -297,7 +314,17 @@ func (m *Manager) confirm(ctx context.Context, j Job) (Preview, error) {
 	if n, err := copied.RowsAffected(); err != nil || n != int64(p.ChapterCount) {
 		return p, ErrConflict
 	}
-	if p.Source != nil {
+	if supplement {
+		r, err := tx.ExecContext(ctx, `UPDATE book_sources SET complete=?,rule_version=?,collected_at=?
+			WHERE book_id=? AND source=? AND source_id=? AND complete=0`,
+			p.Source.Complete, p.Source.RuleVersion, p.Source.CollectedAt, p.BookID, p.Source.Name, p.Source.ID)
+		if err != nil {
+			return p, err
+		}
+		if n, _ := r.RowsAffected(); n != 1 {
+			return p, ErrConflict
+		}
+	} else if p.Source != nil {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO book_sources(book_id,source,source_id,source_url,complete,rule_version,collected_at) VALUES(?,?,?,?,?,?,?)`, p.BookID, p.Source.Name, p.Source.ID, p.Source.URL, p.Source.Complete, p.Source.RuleVersion, p.Source.CollectedAt); err != nil {
 			return p, ErrConflict
 		}

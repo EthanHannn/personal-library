@@ -142,12 +142,20 @@ func New(ctx context.Context, db *storage.Database, r *reader.Reader, config gat
 			apiError(w, err)
 			return
 		}
-		var complete int
-		if err := db.Read.QueryRowContext(r.Context(), `SELECT coalesce((SELECT complete FROM book_sources WHERE book_id=?),1)`, id).Scan(&complete); err != nil {
+		var sourceID, sourceURL string
+		var sourceVersion int
+		err = db.Read.QueryRowContext(r.Context(), `SELECT s.source,s.source_url,coalesce(c.version,0)
+			FROM book_sources s LEFT JOIN source_configs c ON c.id=s.source AND c.enabled=1
+			WHERE s.book_id=? AND s.complete=0`, id).Scan(&sourceID, &sourceURL, &sourceVersion)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			apiError(w, err)
 			return
 		}
-		jsonResponse(w, map[string]any{"book": Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score, Popularity: b.Popularity, Intro: b.Intro}, "inShelf": inShelf != 0, "progress": progress, "vote": vote, "partialContent": complete == 0})
+		detail := map[string]any{"book": Book{ID: b.ID, CoverURL: coverURL(b.ID, b.HasCover), Title: b.Title, Author: b.Author, Tag1: b.Tag1, Tag2: b.Tag2, WordCount: b.WordCount, ChapterCount: b.ChapterCount, HasContent: b.HasContent == 1, Score: b.Score, Popularity: b.Popularity, Intro: b.Intro}, "inShelf": inShelf != 0, "progress": progress, "vote": vote, "partialContent": err == nil}
+		if b.HasContent == 1 && sourceVersion > 0 && sourceURL != "" {
+			detail["supplementSource"] = map[string]any{"sourceId": sourceID, "url": sourceURL, "sourceVersion": sourceVersion}
+		}
+		jsonResponse(w, detail)
 	})
 	mux.Handle("/", static)
 	return api.Handler(config, mux, "library"), nil

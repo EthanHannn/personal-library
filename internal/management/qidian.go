@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var qidianPath = regexp.MustCompile(`^/(?:book|info)/(\d{1,12})/?$`)
@@ -145,7 +145,7 @@ func (m *Manager) collectQidian(ctx context.Context, j Job) (Preview, error) {
 					state.Source.SkippedPaid++
 					continue
 				}
-				if len(state.Chapters) < j.Input.MaxChapters {
+				if j.Input.BookID > 0 || len(state.Chapters) < j.Input.MaxChapters {
 					state.Chapters = append(state.Chapters, collectedChapter{ID: c.ID, Title: c.Title})
 				}
 			}
@@ -163,7 +163,19 @@ func (m *Manager) collectQidian(ctx context.Context, j Job) (Preview, error) {
 			return p, err
 		}
 	}
+	var plan collectionPlan
+	state.Chapters, plan, err = planCollection(ctx, m, j, state.Metadata, state.Source, state.Chapters, func(c collectedChapter) string { return c.Title })
+	if err != nil {
+		return p, err
+	}
+	state.Source.Downloaded = len(state.Chapters)
+	state.Source.Complete = len(state.Chapters) == state.Source.Total
+	downloaded := 0
 	for i, c := range state.Chapters {
+		if _, ok := plan.previous[c.Title]; ok {
+			continue
+		}
+		downloaded++
 		if err := m.requireEnabledCollectionSource(ctx, "qidian"); err != nil {
 			return p, err
 		}
@@ -227,50 +239,19 @@ func (m *Manager) collectQidian(ctx context.Context, j Job) (Preview, error) {
 		if err := writeAtomic(m.Collected, stateName, saved); err != nil {
 			return p, err
 		}
-		progress, _ := json.Marshal(map[string]any{"downloaded": i + 1, "planned": len(state.Chapters), "source": state.Source})
+		progress, _ := json.Marshal(map[string]any{"downloaded": downloaded, "planned": len(state.Chapters) - len(plan.previous), "source": state.Source})
 		if _, err := m.DB.Write.ExecContext(ctx, `UPDATE library_jobs SET result=? WHERE id=?`, string(progress), j.ID); err != nil {
 			return p, err
 		}
 	}
-	name := j.ID + ".txt"
-	out, err := m.Collected.OpenFile(name+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	p, err = m.assemble(ctx, j, state.Metadata, plan, len(state.Chapters), func(i int) (string, string) {
+		return state.Chapters[i].Title, fmt.Sprintf("%s.%d.part", j.ID, state.Chapters[i].ID)
+	})
 	if err != nil {
 		return p, err
 	}
-	chapters := make([]Chapter, 0, len(state.Chapters))
-	offset := int64(0)
-	for i, c := range state.Chapters {
-		f, e := m.Collected.Open(fmt.Sprintf("%s.%d.part", j.ID, c.ID))
-		if e != nil {
-			out.Close()
-			return p, e
-		}
-		n, copyErr := io.Copy(out, f)
-		e = copyErr
-		f.Close()
-		if e != nil {
-			out.Close()
-			return p, e
-		}
-		chapters = append(chapters, Chapter{Index: i + 1, Title: c.Title, Start: offset, End: offset + n})
-		offset += n
-	}
-	err = out.Sync()
-	closeErr := out.Close()
-	if err != nil {
-		return p, err
-	}
-	if closeErr != nil {
-		return p, closeErr
-	}
-	if err = m.Collected.Rename(name+".tmp", name); err != nil {
-		return p, err
-	}
-	in := Input{Metadata: state.Metadata, Path: "_collected/" + name, Encoding: "utf-8", BookID: j.Input.BookID}
-	p, err = m.preview(ctx, j, in, chapters)
-	if err != nil {
-		return p, err
-	}
+	state.Source.CollectedAt = time.Now().UnixMilli()
+	state.Source.RuleVersion = j.Input.SourceVersion
 	p.Source = &state.Source
 	if !state.Source.Complete {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("本次收录 %d / %d 章；%d 章付费内容未采集。这是部分正文。", state.Source.Downloaded, state.Source.Total, state.Source.SkippedPaid))

@@ -92,6 +92,36 @@ func call(h http.Handler, method, url, user string) *httptest.ResponseRecorder {
 	return w
 }
 
+func TestSupplementSourceRequiresEnabledPartialSource(t *testing.T) {
+	h, db := serviceFixture(t)
+	for _, tc := range []struct {
+		query              string
+		partial, available bool
+	}{
+		{`INSERT INTO book_sources(book_id,source,source_id,source_url,complete) VALUES(42,'qidian','123','https://m.qidian.com/book/123/',0)`, true, true},
+		{`UPDATE source_configs SET enabled=0 WHERE id='qidian'`, true, false},
+		{`UPDATE source_configs SET enabled=1 WHERE id='qidian'; UPDATE book_sources SET complete=1 WHERE book_id=42`, false, false},
+	} {
+		if _, err := db.Write.Exec(tc.query); err != nil {
+			t.Fatal(err)
+		}
+		w := call(h, "GET", "/api/v1/books/42", "owner")
+		var detail struct {
+			PartialContent   bool
+			SupplementSource *struct {
+				SourceID, URL string
+				SourceVersion int
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != 200 || detail.PartialContent != tc.partial || (detail.SupplementSource != nil) != tc.available {
+			t.Fatal(w.Code, w.Body.String(), err)
+		}
+		if src := detail.SupplementSource; src != nil && (src.SourceID != "qidian" || src.SourceVersion != 1 || src.URL != "https://m.qidian.com/book/123/") {
+			t.Fatal(src)
+		}
+	}
+}
+
 func TestStaticAndAPIBoundaries(t *testing.T) {
 	h, _ := serviceFixture(t)
 	for _, url := range []string{"/", "/library", "/search", "/book/42", "/read/42?c=1", "/assets/app-test.js", "/covers/42.jpg", "/api/v1/me"} {

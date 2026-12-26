@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"sort"
@@ -18,14 +17,15 @@ import (
 
 type SearchCandidate struct {
 	Metadata
-	SourceID          string `json:"sourceId"`
-	SourceName        string `json:"sourceName"`
-	SourceVersion     int    `json:"sourceVersion"`
-	URL               string `json:"url"`
-	Latest            string `json:"latest"`
-	NeedsReview       bool   `json:"needsReview"`
-	LibraryBookID     int64  `json:"libraryBookId,omitempty"`
-	LibraryHasContent bool   `json:"libraryHasContent,omitempty"`
+	SourceID              string `json:"sourceId"`
+	SourceName            string `json:"sourceName"`
+	SourceVersion         int    `json:"sourceVersion"`
+	URL                   string `json:"url"`
+	Latest                string `json:"latest"`
+	NeedsReview           bool   `json:"needsReview"`
+	LibraryBookID         int64  `json:"libraryBookId,omitempty"`
+	LibraryHasContent     bool   `json:"libraryHasContent,omitempty"`
+	LibraryPartialContent bool   `json:"libraryPartialContent,omitempty"`
 }
 type SearchSourceResult struct {
 	ID    string `json:"id"`
@@ -139,10 +139,11 @@ func (m *Manager) matchLibraryBooks(ctx context.Context, candidates []SearchCand
 		return
 	}
 	type libBook struct {
-		id         int64
-		title      string
-		author     string
-		hasContent bool
+		id          int64
+		title       string
+		author      string
+		hasContent  bool
+		source, url string
 	}
 	ph := strings.Repeat("?,", len(titles))
 	ph = ph[:len(ph)-1]
@@ -150,7 +151,8 @@ func (m *Manager) matchLibraryBooks(ctx context.Context, candidates []SearchCand
 	for i, t := range titles {
 		args[i] = t
 	}
-	rows, err := m.DB.Read.QueryContext(ctx, `SELECT id, title, author, has_content FROM books WHERE title IN (`+ph+`)`, args...)
+	rows, err := m.DB.Read.QueryContext(ctx, `SELECT b.id,b.title,b.author,b.has_content,coalesce(s.source,''),coalesce(s.source_url,'')
+		FROM books b LEFT JOIN book_sources s ON s.book_id=b.id AND s.complete=0 WHERE b.title IN (`+ph+`)`, args...)
 	if err != nil {
 		return
 	}
@@ -159,7 +161,7 @@ func (m *Manager) matchLibraryBooks(ctx context.Context, candidates []SearchCand
 	for rows.Next() {
 		var b libBook
 		var has int
-		if err := rows.Scan(&b.id, &b.title, &b.author, &has); err != nil {
+		if err := rows.Scan(&b.id, &b.title, &b.author, &has, &b.source, &b.url); err != nil {
 			return
 		}
 		b.hasContent = has == 1
@@ -187,6 +189,7 @@ func (m *Manager) matchLibraryBooks(ctx context.Context, candidates []SearchCand
 		if matched != nil {
 			c.LibraryBookID = matched.id
 			c.LibraryHasContent = matched.hasContent
+			c.LibraryPartialContent = matched.hasContent && matched.source == c.SourceID && matched.url == c.URL
 		}
 	}
 }
@@ -407,7 +410,12 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 	}
 	catalogBytes, _ := json.Marshal(catalog)
 	configBytes, _ := json.Marshal(s)
-	state := sourceCapture{Metadata: book.Metadata, RulesHash: hashBytes(configBytes), CatalogHash: hashBytes(catalogBytes), Source: Source{Name: s.ID, Label: s.Config.Name, ID: book.URL, URL: book.URL, Total: len(catalog), RuleVersion: s.Version, WorkStatus: book.Status}, Chapters: catalog[:min(len(catalog), j.Input.MaxChapters)], Warnings: []string{}}
+	state := sourceCapture{Metadata: book.Metadata, RulesHash: hashBytes(configBytes), CatalogHash: hashBytes(catalogBytes), Source: Source{Name: s.ID, Label: s.Config.Name, ID: book.URL, URL: book.URL, Total: len(catalog), RuleVersion: s.Version, WorkStatus: book.Status}, Warnings: []string{}}
+	var plan collectionPlan
+	state.Chapters, plan, err = planCollection(ctx, m, j, book.Metadata, state.Source, catalog, func(c sourceChapter) string { return c.Title })
+	if err != nil {
+		return p, err
+	}
 	if duplicates > 0 {
 		state.Warnings = append(state.Warnings, fmt.Sprintf("目录中 %d 个重复链接已去重，保留首次顺序。", duplicates))
 	}
@@ -436,15 +444,19 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 	}
 	hashes := map[string]int{}
 	warnings := append([]string{}, state.Warnings...)
-	totalBytes := int64(0)
+	totalBytes := plan.file.Size
+	downloaded := 0
 	for i := range state.Chapters {
 		if ctx.Err() != nil {
 			return p, ctx.Err()
 		}
+		c := &state.Chapters[i]
+		if _, ok := plan.previous[c.Title]; ok {
+			continue
+		}
 		if err := m.requireEnabledCollectionSource(ctx, s.ID); err != nil {
 			return p, err
 		}
-		c := &state.Chapters[i]
 		name := fmt.Sprintf("%s.source.%d.part", j.ID, i)
 		raw, readErr := m.Collected.ReadFile(name)
 		if readErr != nil || c.FileHash == "" || hashBytes(raw) != c.FileHash {
@@ -481,45 +493,18 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 		if len(warnings) > 100 {
 			warnings = warnings[:100]
 		}
-		if err := m.sourceProgress(ctx, j, map[string]any{"downloaded": i + 1, "planned": len(state.Chapters), "source": state.Source}); err != nil {
+		downloaded++
+		if err := m.sourceProgress(ctx, j, map[string]any{"downloaded": downloaded, "planned": len(state.Chapters) - len(plan.previous), "source": state.Source}); err != nil {
 			return p, err
 		}
 	}
-	name := j.ID + ".txt"
-	out, err := m.Collected.OpenFile(name+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	p, err = m.assemble(ctx, j, state.Metadata, plan, len(state.Chapters), func(i int) (string, string) {
+		return state.Chapters[i].Title, fmt.Sprintf("%s.source.%d.part", j.ID, i)
+	})
 	if err != nil {
 		return p, err
 	}
-	defer out.Close()
-	chapters := []Chapter{}
-	offset := int64(0)
-	for i, c := range state.Chapters {
-		f, e := m.Collected.Open(fmt.Sprintf("%s.source.%d.part", j.ID, i))
-		if e != nil {
-			return p, e
-		}
-		n, e := io.Copy(out, f)
-		f.Close()
-		if e != nil {
-			return p, e
-		}
-		chapters = append(chapters, Chapter{Index: i + 1, Title: c.Title, Start: offset, End: offset + n})
-		offset += n
-	}
-	if err = out.Sync(); err != nil {
-		return p, err
-	}
-	if err = out.Close(); err != nil {
-		return p, err
-	}
-	if err = m.Collected.Rename(name+".tmp", name); err != nil {
-		return p, err
-	}
-	p, err = m.preview(ctx, j, Input{Metadata: state.Metadata, Path: "_collected/" + name, Encoding: "utf-8", BookID: j.Input.BookID}, chapters)
-	if err != nil {
-		return p, err
-	}
-	if book.CoverURL != "" {
+	if book.CoverURL != "" && p.AddedChapters == 0 {
 		needCover := j.Input.BookID == 0
 		if !needCover {
 			var hasCover int
@@ -538,8 +523,8 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 			}
 		}
 	}
-	state.Source.Downloaded = len(chapters)
-	state.Source.Complete = len(chapters) == state.Source.Total
+	state.Source.Downloaded = len(state.Chapters)
+	state.Source.Complete = len(state.Chapters) == state.Source.Total
 	state.Source.CollectedAt = time.Now().UnixMilli()
 	p.Source = &state.Source
 	p.Warnings = append(p.Warnings, warnings...)
@@ -547,7 +532,7 @@ func (m *Manager) collectSource(ctx context.Context, j Job) (Preview, error) {
 		p.Warnings = append(p.Warnings, "来源未提供作者，请先核对作品身份。")
 	}
 	if !state.Source.Complete {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("本次仅采集目录前 %d / %d 章，属于部分正文；已入库的正文暂不支持追加或替换。", len(chapters), state.Source.Total))
+		p.Warnings = append(p.Warnings, fmt.Sprintf("本次收录 %d / %d 章，仍为部分正文。", len(state.Chapters), state.Source.Total))
 	}
 	p.Warnings = append(p.Warnings, "采集范围以当前来源目录为准，不代表作品已完结或与首发目录完全一致。")
 	return p, nil
